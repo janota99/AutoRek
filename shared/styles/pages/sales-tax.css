@@ -127,6 +127,16 @@ h1, h2, h3 {
     border-left: 4px solid var(--accent);
 }
 
+/* Alerts keep their own pale backgrounds, so the sidebar's light-on-navy text rule must not reach them
+   (the "No Trial Balance file cached yet." notice was pale text on pale yellow). */
+[data-testid="stSidebar"] [data-testid="stAlert"],
+[data-testid="stSidebar"] [data-testid="stAlert"] * {
+    color: #1f2937 !important;
+}
+[data-testid="stSidebar"] [data-testid="stAlert"] svg {
+    fill: #1f2937 !important;
+}
+
 /* ---------- Dataframes / data editor ---------- */
 [data-testid="stDataFrame"],
 [data-testid="stDataEditor"] {
