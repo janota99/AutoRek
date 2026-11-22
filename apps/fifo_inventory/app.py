@@ -41,7 +41,7 @@ from apps.fifo_inventory.fifo_calculations import (
 )
 
 from apps.fifo_inventory.sample_data import (
-    build_master_grid_sample, build_receipts_sample, sample_token,
+    build_master_grid_sample, build_operations_workbook_sample, build_receipts_sample, sample_token,
 )
 
 from apps.fifo_inventory.sidebar import render_sidebar, render_history
@@ -189,9 +189,10 @@ with tab_processing:
             st.session_state.pop('staged_fifo_run', None)
 
         st.markdown("**Operations workbook** (Raw Goods & Receivings)")
-        ops_upload = st.file_uploader(
-            "Upload the Raw Goods & Receivings workbook", type=['xlsx', 'xlsm'], key='ops_workbook_upload',
-            label_visibility="collapsed",
+        ops_upload, ops_is_sample = sample_uploader(
+            "Upload the Raw Goods & Receivings workbook", key='ops_workbook_upload', types=['xlsx', 'xlsm'],
+            sample_builder=lambda: build_operations_workbook_sample(layer_store, fiscal_year, current_period, period_end_date),
+            cache_token=_sample_token, on_clear=_forget_preview, label_visibility="collapsed",
             help="One upload fills both the receipts (RECEIVED LOG) and the ending quantities (PERIOD END sheet).")
         ops_received_override = ops_period_end_override = None
         if ops_upload is not None:
@@ -214,7 +215,7 @@ with tab_processing:
         st.caption("Receipts are read from the received log by delivery date; ending quantities come from the "
                    "PERIOD END sheet for this fiscal year. Operations' quantities are used exactly as reported.")
 
-        _separate_open = st.query_params.get("demo") == "1" or bool(
+        _separate_open = bool(
             st.session_state.get('_sample_loaded_master_grid_upload')
             or st.session_state.get('_sample_loaded_receipts_upload'))
         with st.expander("Or upload the two reports separately", expanded=bool(_separate_open)):
@@ -239,7 +240,7 @@ with tab_processing:
                 receipts_sheet_choice = _sheet_choice(upload_receipts, "receipts", 'receipts_sheet_select')
                 st.caption("The cost column is each receipt's total value. The whole year's log is fine.")
 
-        if (master_is_sample or receipts_is_sample) and ops_upload is None:
+        if ops_is_sample or ((master_is_sample or receipts_is_sample) and ops_upload is None):
             st.warning(
                 "Demo data is loaded. The calculation works as usual, but closing is disabled so demo "
                 "numbers can never become the official FIFO layers. Clear the sample files to close a period."
@@ -279,6 +280,8 @@ with tab_processing:
                     file_name="FIFO_Upload_Templates.zip", mime="application/zip",
                 )
             sample_downloads([
+                ("Operations workbook sample (.xlsx)", f"fifo_operations_workbook_P{current_period:02d}.xlsx",
+                 build_operations_workbook_sample(layer_store, fiscal_year, current_period, period_end_date)[1]),
                 ("Ending inventory sample (.xlsx)", f"fifo_master_grid_P{current_period:02d}.xlsx",
                  build_master_grid_sample(layer_store, fiscal_year, current_period, period_end_date)[1]),
                 ("Receiving sample (.xlsx)", f"fifo_receipts_P{current_period:02d}.xlsx",
@@ -310,13 +313,13 @@ with tab_processing:
     source_notes, sheet_problems = [], []
 
     if ops_upload is not None:
-        master_is_sample = receipts_is_sample = False        # a real workbook replaces any demo files
+        master_is_sample = receipts_is_sample = ops_is_sample    # a real workbook replaces any demo files; a demo one keeps close disabled
         try:
             ops = read_operations_workbook(
                 ops_upload.getvalue(), fiscal_year, current_period, matcher, window, known_receipts=known_receipts,
                 cutoff=receipt_cutoff, cutoff_period=cutoff_period, cutoff_layers=cutoff_layers,
                 decisions=receipt_decisions, calendar=fiscal_session.verified_calendar(fiscal_year),
-                require_calendar=True,
+                require_calendar=not ops_is_sample,      # demo data never reaches the books, so it needs no saved calendar
                 received_sheet=ops_received_override,
                 period_end_sheet=ops_period_end_override)
             ending, receipts_data = ops.ending, ops.receipts

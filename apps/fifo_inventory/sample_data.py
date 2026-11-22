@@ -103,6 +103,46 @@ def build_master_grid_sample(layer_store, fiscal_year: int, period: int, as_of: 
     return f"fifo_master_grid_P{period:02d}.xlsx", out.getvalue()
 
 
+_LOG_HEADERS = ["DESCRIPTION", "ITEMS", "COMPANY", "DATE DELIVERED", "LOT #", "BOL #", "SEAL #", "PO #",
+                "QUANTITY", "PRICE", "PERIOD", "INVOICE #"]
+
+
+def build_operations_workbook_sample(layer_store, fiscal_year: int, period: int, as_of: date) -> tuple[str, bytes]:
+    """A synthetic "Raw Goods & Receivings" workbook: a RECEIVED LOG and a PERIOD END <year> sheet.
+
+    Built from the same plan as the two separate samples, so the one central upload reads exactly like them. The
+    period-end sheet's date row is left blank on purpose: the Workspace fiscal calendar is the authority."""
+    plan = build_plan(layer_store, as_of)
+    begin_period = 13 if period == 1 else period - 1
+    wb = Workbook()
+    log = wb.active
+    log.title = "RECEIVED LOG"
+    log.append(_LOG_HEADERS)
+    number = 0
+    for alias, name in sorted(PRODUCTS.items()):
+        receipt = plan[alias]['receipt']
+        if not receipt:
+            continue
+        number += 1
+        log.append(["Sample Supplier Co.", name, "SAMPLE SUPPLIER CO.", receipt['date'], f"L-SAMPLE-{number:03d}",
+                    f"BOL-{number:04d}", f"SEAL-{number:03d}", f"PO-S{number:04d}", receipt['qty'], receipt['value'],
+                    f"P.{period} FYE {fiscal_year}", f"INV-S{number:04d}"])
+    for row in log.iter_rows(min_row=2, min_col=4, max_col=4):
+        row[0].number_format = 'yyyy-mm-dd'
+
+    ends = wb.create_sheet(f"PERIOD END {fiscal_year}")
+    ends.append([None] * 17)
+    ends.append(["Vendor", "Material", "Description", None] + [f"Period {p}" for p in range(1, 14)])
+    for alias, name in sorted(PRODUCTS.items()):
+        counts = [None] * 13
+        counts[begin_period - 1] = plan[alias]['begin_qty']
+        counts[period - 1] = plan[alias]['end_qty']
+        ends.append([None, None, name, "each"] + counts)
+    out = io.BytesIO()
+    wb.save(out)
+    return f"fifo_operations_workbook_P{period:02d}.xlsx", out.getvalue()
+
+
 def build_receipts_sample(layer_store, fiscal_year: int, period: int, as_of: date) -> tuple[str, bytes]:
     plan = build_plan(layer_store, as_of)
     wb = Workbook()
