@@ -646,9 +646,9 @@ def test_unresolved_sheet_has_a_status_color_legend(qb_mapping, inf_mapping, mak
         str(cell.value) for row in ws.iter_rows(min_row=legend_row, max_row=fiscal_row - 1)
         for cell in row if cell.value
     ]
-    assert len(legend_texts) == 4
+    assert len(legend_texts) == 5
     # Period classes are named exactly as the fiscal-period summary names them.
-    for name in ("Current Period", "Prior Period / pending review", "Current Period Writeoffs"):
+    for name in ("Current Period", "Prior Period / pending review", "Urgent Prior Period", "Current Writeoff"):
         assert name in legend_texts
     assert any("duplicate" in text.lower() for text in legend_texts)
 
@@ -1650,11 +1650,12 @@ def test_unresolved_exceptions_title_to_summary_gap_is_tight(qb_mapping, inf_map
 
 
 def test_unresolved_exceptions_period_classes_are_named_consistently(qb_mapping, inf_mapping, make_metadata):
-    from apps.recon.config import AMBER, GREEN_LIGHT, RED_LIGHT
+    from apps.recon.config import AMBER, GREEN_LIGHT, RED_LIGHT, SLATE_LIGHT
 
     qb_rows = [
         {"PO": "PO-CUR", "Invoice": "INV-CUR", "Amount": 10.00, "Qty": 1, "Period": "5", "Customer": "Acme", "Date": "2026-01-05"},
         {"PO": "PO-P4", "Invoice": "INV-P4", "Amount": 20.00, "Qty": 1, "Period": "4", "Customer": "Acme", "Date": "2026-01-05"},
+        {"PO": "PO-P3", "Invoice": "INV-P3", "Amount": 30.00, "Qty": 1, "Period": "3", "Customer": "Acme", "Date": "2026-01-05"},
         {"PO": "PO-P1", "Invoice": "INV-P1", "Amount": 50.00, "Qty": 1, "Period": "1", "Customer": "Acme", "Date": "2026-01-05"},
     ]
     result = build_reconciliation(
@@ -1673,16 +1674,17 @@ def test_unresolved_exceptions_period_classes_are_named_consistently(qb_mapping,
             if col != class_col:
                 assert not ws.cell(row, col).fill.fgColor.rgb.endswith((AMBER, GREEN_LIGHT, RED_LIGHT)), (row, col)
         row += 1
-    assert set(classes) == {"Current Period", "Prior Period", "Current Period Writeoffs"}
+    assert set(classes) == {"Current Period", "Prior Period", "Urgent Prior Period", "Current Writeoff"}
     assert classes["Current Period"].fill.fgColor.rgb.endswith(GREEN_LIGHT)
     assert classes["Prior Period"].fill.fgColor.rgb.endswith(AMBER)
-    assert classes["Current Period Writeoffs"].fill.fgColor.rgb.endswith(RED_LIGHT)
-    # The legend uses those same three names.
+    assert classes["Urgent Prior Period"].fill.fgColor.rgb.endswith(RED_LIGHT)
+    assert classes["Current Writeoff"].fill.fgColor.rgb.endswith(SLATE_LIGHT)
+    # The legend uses those same four names.
     legend = {c.value for r in ws.iter_rows(min_row=5, max_row=fiscal_header[0].row) for c in r if c.value}
-    assert "Current Period" in legend and "Current Period Writeoffs" in legend
+    assert "Current Period" in legend and "Current Writeoff" in legend and "Urgent Prior Period" in legend
     assert any(text.startswith("Prior Period") for text in legend)
     caption = next(c.value for r in ws.iter_rows() for c in r if c.value and str(c.value).startswith("Selected current"))
-    assert "Prior Period exception" in caption and "Current Period Writeoffs" in caption
+    assert "Prior Period" in caption and "Urgent Prior Period" in caption and "Current Writeoff" in caption
 
 
 def test_unresolved_exceptions_review_hold_tints_only_its_status_cell(qb_mapping, inf_mapping, make_metadata):

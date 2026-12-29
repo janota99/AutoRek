@@ -4,10 +4,14 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .core import parse_fiscal_period, ReconciliationResult, valid_cents, WRITE_OFF_AFTER_PERIODS
+from .core import (
+    parse_fiscal_period, ReconciliationResult, valid_cents,
+    PRIOR_PERIOD_URGENT_THRESHOLD, WRITE_OFF_AFTER_PERIODS,
+)
 from ..duplicates import AMOUNT_CENTS
 
-WRITE_OFF_CLASS = "Current Period Writeoffs"
+WRITE_OFF_CLASS = "Current Writeoff"
+URGENT_PRIOR_CLASS = "Urgent Prior Period"
 WRITE_OFF_POLICY_VERSION = "13-PERIOD-GT-3-v1"
 
 
@@ -39,11 +43,22 @@ def exception_period(value: Any, reporting_period: Any, reporting_year: Any):
     age = 13 * (year - source_year) + current - period
     classification = (
         WRITE_OFF_CLASS if age > WRITE_OFF_AFTER_PERIODS else
+        URGENT_PRIOR_CLASS if age > PRIOR_PERIOD_URGENT_THRESHOLD else
         "Prior Period" if age > 0 else
         "Current Period" if age == 0 else
         "Future Period - Review"
     )
     return period, source_year, age, classification
+
+
+def writeoff_period_label(reporting_period: int, reporting_year: int) -> str:
+    """One inclusive source-period cutoff label for the consolidated writeoff."""
+    fiscal_index = int(reporting_year) * 13 + int(reporting_period) - 1
+    cutoff_year, cutoff_period_zero = divmod(fiscal_index - WRITE_OFF_AFTER_PERIODS - 1, 13)
+    label = f"PD-{cutoff_period_zero + 1:02d}"
+    if cutoff_year != int(reporting_year):
+        label += f"-{cutoff_year}"
+    return f"{label} and earlier"
 
 
 def writeoff_indexes(qb, unmatched, mapping, metadata) -> set[int]:

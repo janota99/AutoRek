@@ -31,11 +31,11 @@ def make_result(qb_mapping, inf_mapping, make_metadata, periods_amounts, period=
 @pytest.mark.parametrize("source,current,year,age,classification", [
     ("PD-12", 12, 2026, 0, "Current Period"),
     ("PD-11", 12, 2026, 1, "Prior Period"),
-    ("PD-10", 12, 2026, 2, "Prior Period"),
-    ("PD-09", 12, 2026, 3, "Prior Period"),
+    ("PD-10", 12, 2026, 2, "Urgent Prior Period"),
+    ("PD-09", 12, 2026, 3, "Urgent Prior Period"),
     ("PD-08", 12, 2026, 4, WRITE_OFF_CLASS),
     ("P13-2026", 1, 2027, 1, "Prior Period"),
-    ("PD-11-2026", 1, 2027, 3, "Prior Period"),
+    ("PD-11-2026", 1, 2027, 3, "Urgent Prior Period"),
     ("PD-10-2026", 1, 2027, 4, WRITE_OFF_CLASS),
     ("1-2026", 1, 2027, 13, WRITE_OFF_CLASS),
     ("PD-13", 1, 2027, -12, "Future Period - Review"),
@@ -72,9 +72,12 @@ def test_signed_writeoffs_preserve_matching_and_source_population(qb_mapping, in
     assert ledger.loc["QB-2", "In Proposed JE"] == ledger.loc["QB-3", "In Proposed JE"] == "No"
     assert ledger.loc["QB-4", "In Proposed JE"] == "Yes"
     summary = build_fiscal_exception_summary(result).set_index("Fiscal Period")
-    assert summary.loc["PD-08", "Writeoff Adjustment"] == pytest.approx(-80.03)
-    assert summary.loc["PD-07", "Writeoff Adjustment"] == pytest.approx(20.01)
-    assert summary.loc["PD-08", "Exceptions to Accrue"] == 0
+    assert (summary["Period Classification"] == WRITE_OFF_CLASS).sum() == 1
+    assert summary.loc["PD-08 and earlier", "Exception Count"] == 2
+    assert summary.loc["PD-08 and earlier", "Gross Exception Amount"] == pytest.approx(60.02)
+    assert summary.loc["PD-08 and earlier", "Writeoff Adjustment"] == pytest.approx(-60.02)
+    assert summary.loc["PD-08 and earlier", "Exceptions to Accrue"] == 0
+    assert summary.loc["PD-09", "Period Classification"] == "Urgent Prior Period"
     assert summary["Exceptions to Accrue"].sum() == pytest.approx(m["Proposed JE Amount"])
     with pytest.raises(ReviewDecisionError, match="cannot exclude twice"):
         apply_review_decisions(result, [ReviewDecision("QB-2", ACTION_EXCLUDE, date(2026, 12, 1), "Test", "S1")])
@@ -82,6 +85,26 @@ def test_signed_writeoffs_preserve_matching_and_source_population(qb_mapping, in
     assert adjusted_je_amount(reviewed) == pytest.approx(215.11)
     assert verify_result(reviewed)["Status"].eq("PASS").all()
     assert verify_result(replace(result, metrics={**m, "Current Period Writeoff Amount": 0}))["Status"].eq("FAIL").any()
+
+
+def test_summary_orders_period_classes_and_combines_only_writeoffs(qb_mapping, inf_mapping, make_metadata):
+    result = make_result(qb_mapping, inf_mapping, make_metadata, [
+        ("PD-07", 10.00), ("PD-09", 20.00), ("PD-12", 40.00),
+        ("PD-08", 15.00), ("PD-11", 30.00), ("PD-10", 25.00),
+    ])
+    summary = build_fiscal_exception_summary(result)
+    assert summary["Fiscal Period"].tolist() == [
+        "PD-12", "PD-11", "PD-10", "PD-09", "PD-08 and earlier",
+    ]
+    assert summary["Period Classification"].tolist() == [
+        "Current Period", "Prior Period", "Urgent Prior Period",
+        "Urgent Prior Period", "Current Writeoff",
+    ]
+    assert summary["Exception Count"].tolist() == [1, 1, 1, 1, 2]
+    assert summary["Writeoff Adjustment"].tolist() == [0, 0, 0, 0, -25.00]
+    assert summary["Exceptions to Accrue"].tolist() == [40.00, 30.00, 25.00, 20.00, 0]
+    assert result.metrics["Proposed JE Amount"] == 115.00
+    assert result.export_controls["Status"].eq("PASS").all()
 
 
 def test_both_exports_exclude_writeoffs_and_preserve_detail(qb_mapping, inf_mapping, make_metadata):
@@ -95,7 +118,7 @@ def test_both_exports_exclude_writeoffs_and_preserve_detail(qb_mapping, inf_mapp
     rows = list(ws.iter_rows(min_row=r1, max_row=r2, min_col=c1, max_col=c2, values_only=True))
     amount_col = rows[0].index("Amount")
     assert [r[amount_col] for r in rows[1:-1]] == [44.44, 100.01]
-    wo_title = next(c.row for c in ws["A"] if str(c.value).startswith("CURRENT PERIOD WRITEOFFS |"))
+    wo_title = next(c.row for c in ws["A"] if str(c.value).startswith("CURRENT WRITEOFF |"))
     writeoff_headers = [c.value for c in ws[wo_title + 2]]
     row_id_col = writeoff_headers.index("Writeoff Row ID") + 1
     adjustment_col = writeoff_headers.index("Writeoff Adjustment") + 1
@@ -103,6 +126,14 @@ def test_both_exports_exclude_writeoffs_and_preserve_detail(qb_mapping, inf_mapp
     assert ws.cell(wo_title + 3, adjustment_col).value == pytest.approx(-111.23)
     assert ws.cell(wo_title + 4, adjustment_col).value == pytest.approx(11.11)
     assert ws.cell(wo_title + 3, row_id_col).hyperlink is not None
+    fiscal_header = next(c.row for c in ws["B"] if c.value == "Period Classification")
+    summary_wo_rows = [r for r in ws.iter_rows(min_row=fiscal_header + 1) if r[1].value == "Current Writeoff"]
+    assert len(summary_wo_rows) == 1
+    summary_wo = summary_wo_rows[0]
+    assert summary_wo[0].value == "PD-08 and earlier"
+    assert summary_wo[2].value == 2
+    assert summary_wo[5].value == pytest.approx(-100.12)
+    assert summary_wo[6].value == 0
     summary_total = next(c.row for c in ws["A"] if c.value == "TOTAL EXCEPTIONS")
     assert ws.cell(summary_total, 5).value == pytest.approx(244.57)
     assert ws.cell(summary_total, 6).value == pytest.approx(-100.12)
@@ -116,11 +147,11 @@ def test_both_exports_exclude_writeoffs_and_preserve_detail(qb_mapping, inf_mapp
 
     posting = wb["Posting Summary"]
     kpi = next(c for row in posting.iter_rows() for c in row if c.value == "JE Support (True Unmatched)")
-    wo = next(c for row in posting.iter_rows() for c in row if c.value == "Current Period Writeoffs")
+    wo = next(c for row in posting.iter_rows() for c in row if c.value == "Current Writeoff")
     assert posting.cell(kpi.row + 1, kpi.column).value == 2
     assert posting.cell(kpi.row + 2, kpi.column).value == pytest.approx(144.45)
     assert posting.cell(wo.row + 2, wo.column).value == pytest.approx(100.12)   # source gross tie-out
-    deduction_row = next(c.row for c in posting["A"] if c.value == "Current Period Writeoffs (signed adjustment)")
+    deduction_row = next(c.row for c in posting["A"] if c.value == "Current Writeoff (signed adjustment)")
     assert posting.cell(deduction_row, 6).value == pytest.approx(-100.12)
     engine_row = next(c.row for c in posting["A"] if str(c.value).startswith("Engine Proposed JE"))
     assert posting.cell(engine_row, 6).value == pytest.approx(144.45)
@@ -149,9 +180,10 @@ def test_previous_fiscal_year_not_collapsed_with_current_period(qb_mapping, inf_
         ("P01-2026", 90.12), ("P01-2027", 10.23), ("P11-2026", 50.11), ("P10-2026", 20.05)
     ], period=1, year=2027)
     summary = build_fiscal_exception_summary(result).set_index("Fiscal Period")
-    assert summary.loc["PD-01-2026", "Period Classification"] == WRITE_OFF_CLASS
+    assert summary.loc["PD-10-2026 and earlier", "Period Classification"] == WRITE_OFF_CLASS
+    assert summary.loc["PD-10-2026 and earlier", "Exception Count"] == 2
     assert summary.loc["PD-01", "Period Classification"] == "Current Period"
-    assert summary.loc["PD-11-2026", "Period Classification"] == "Prior Period"
+    assert summary.loc["PD-11-2026", "Period Classification"] == "Urgent Prior Period"
     assert result.metrics["Proposed JE Amount"] == pytest.approx(60.34)
 
 

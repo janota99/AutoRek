@@ -786,9 +786,10 @@ def test_fiscal_exception_summary_keeps_three_periods_and_writes_off_older(
     classification_by_period = dict(zip(summary["Fiscal Period"], summary["Period Classification"]))
     assert classification_by_period["PD-05"] == "Current Period"
     assert classification_by_period["PD-04"] == "Prior Period"
-    assert classification_by_period["PD-03"] == "Prior Period"
-    assert classification_by_period["PD-02"] == "Prior Period"
-    assert classification_by_period["PD-01"] == "Current Period Writeoffs"
+    assert classification_by_period["PD-03"] == "Urgent Prior Period"
+    assert classification_by_period["PD-02"] == "Urgent Prior Period"
+    assert classification_by_period["PD-01 and earlier"] == "Current Writeoff"
+    assert result.metrics["Proposed JE Amount"] == 100.0
 
 
 def test_ambiguous_duplicate_candidates_are_withheld_from_accrual(qb_mapping, inf_mapping, make_metadata):

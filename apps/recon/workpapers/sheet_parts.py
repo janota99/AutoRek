@@ -186,9 +186,9 @@ def _write_kpi_band(
 # Status-fill meanings used across this sheet -- a swatch and a short label
 # per entry, so a reviewer opening the file cold doesn't need tribal
 # knowledge of what each color means. Deliberately a strict traffic-light
-# palette (green/amber/red) plus one distinct duplicate-red, matching every
+# palette (green/amber/red) plus slate for writeoffs and distinct duplicate-red, matching
 # fill actually painted on this sheet -- no pastel variants that don't map
-# to a real status here. The first three name the period classes exactly as
+# to a real status here. The first four describe the period classes as
 # the fiscal-period summary does; every one of them is also spelled out as
 # plain text in that summary's own "Period Classification" column, so a
 # reviewer never has to infer meaning from color alone.
@@ -197,7 +197,8 @@ def _write_kpi_band(
 _STATUS_COLOR_LEGEND: list[tuple] = [
     (GREEN_LIGHT, None, "Current Period"),
     (AMBER, None, "Prior Period / pending review"),
-    (RED_LIGHT, None, "Current Period Writeoffs"),
+    (RED_LIGHT, None, "Urgent Prior Period"),
+    (SLATE_LIGHT, None, "Current Writeoff"),
     (DUPLICATE_RED_FILL, DUPLICATE_RED_TEXT, "Confirmed duplicate - excluded from JE"),
 ]
 
@@ -207,8 +208,8 @@ def _write_color_legend(ws, first_row: int, start_col: int, end_col: int) -> int
     its label, packed left to right with no gap between entries -- same
     tight-packing idea as _write_kpi_band, applied to a legend instead of a
     KPI card. Each entry takes four columns (swatch plus a three-column
-    label), as many per row as the sheet is wide, wrapping onto a second
-    row rather than dropping entries. Returns the last row used."""
+    label), as many per row as the sheet is wide, wrapping onto additional
+    rows rather than dropping entries. Returns the last row used."""
     per_row = max(1, (end_col - start_col + 1) // 4)
     last_row = first_row
     for index, (fill_color, text_color, label) in enumerate(_STATUS_COLOR_LEGEND):

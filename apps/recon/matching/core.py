@@ -33,8 +33,9 @@ MAX_GROUP_SIZE = 8
 
 # Exceptions strictly older than this are excluded by the posting policy.
 WRITE_OFF_AFTER_PERIODS = 3
-# Retain the old exported name for compatibility; no report uses "urgent".
-PRIOR_PERIOD_URGENT_THRESHOLD = WRITE_OFF_AFTER_PERIODS
+# Only the immediately preceding fiscal period is routine prior-period support.
+# Ages 2–3 are urgent; strictly older rows are writeoffs.
+PRIOR_PERIOD_URGENT_THRESHOLD = 1
 
 
 QB_ID = "__REC_QB_ID"

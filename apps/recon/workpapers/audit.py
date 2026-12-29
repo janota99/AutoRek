@@ -91,7 +91,7 @@ def build_audit_sheet(wb: Workbook, result: ReconciliationResult) -> None:
 
     je_summary = pd.DataFrame([
         ("Gross true unmatched", result.metrics["Final Disposition - True Unmatched Amount"]),
-        ("Current Period Writeoffs (signed adjustment)", -result.metrics["Current Period Writeoff Amount"]),
+        ("Current Writeoff (signed adjustment)", -result.metrics["Current Period Writeoff Amount"]),
         ("Engine proposed JE (never changed)", result.metrics["Proposed JE Amount"]),
         ("Reviewer-adjusted JE (calculated)", adjusted_je_amount(result)),
     ], columns=["Item", "Value"])

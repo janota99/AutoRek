@@ -441,8 +441,11 @@ def build_exception_analysis(
 
 
 def build_fiscal_exception_summary(result: ReconciliationResult) -> pd.DataFrame:
-    """Source period totals, signed writeoff adjustment, and remaining accrual."""
-    from .writeoffs import exception_period, result_writeoff_indexes, WRITE_OFF_CLASS
+    """Source period totals with all eligible old periods consolidated as Current Writeoff."""
+    from .writeoffs import (
+        exception_period, result_writeoff_indexes, writeoff_period_label,
+        URGENT_PRIOR_CLASS, WRITE_OFF_CLASS,
+    )
 
     columns = [
         "Fiscal Period", "Period Classification", "Exception Count",
@@ -467,7 +470,12 @@ def build_fiscal_exception_summary(result: ReconciliationResult) -> pd.DataFrame
                      if period is not None else "Unspecified")
             if classification == WRITE_OFF_CLASS and idx not in writeoffs:
                 classification = "Invalid Amount - Review"
-        key = (label, classification, age)
+        if idx in writeoffs:
+            # One adjustment, not one row for every old source fiscal period.
+            # The transaction-level writeoff detail retains all original periods.
+            key = (writeoff_period_label(selected_period, selected_year), WRITE_OFF_CLASS, None)
+        else:
+            key = (label, classification, age)
         group = groups.setdefault(key, [0, 0.0, 0, 0])
         group[0] += 1
         quantity = pd.to_numeric(row.get(quantity_col), errors="coerce") if quantity_col else 0
@@ -476,10 +484,10 @@ def build_fiscal_exception_summary(result: ReconciliationResult) -> pd.DataFrame
         group[2] += cents
         if idx in writeoffs:
             group[3] -= cents
-    order = {WRITE_OFF_CLASS: 0, "Prior Period": 1, "Current Period": 3}
+    order = {"Current Period": 0, "Prior Period": 1, URGENT_PRIOR_CLASS: 2, WRITE_OFF_CLASS: 4}
     records = []
     for (label, classification, age), (count, qty, gross, adjustment) in sorted(
-        groups.items(), key=lambda item: (order.get(item[0][1], 2), -(item[0][2] or 0), item[0][0])
+        groups.items(), key=lambda item: (order.get(item[0][1], 3), item[0][2] or 0, item[0][0])
     ):
         records.append([label, classification, count, qty, cents_to_float(gross),
                         cents_to_float(adjustment), cents_to_float(gross + adjustment)])

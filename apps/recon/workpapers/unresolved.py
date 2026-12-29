@@ -35,7 +35,7 @@ from ..excel_styles import (
     fix_row_height,
 )
 from ..matching.review_decisions import WORKBOOK_DISPOSITION
-from ..matching.writeoffs import result_writeoff_indexes, WRITE_OFF_CLASS, WRITE_OFF_AFTER_PERIODS
+from ..matching.writeoffs import result_writeoff_indexes, URGENT_PRIOR_CLASS, WRITE_OFF_CLASS, WRITE_OFF_AFTER_PERIODS
 from ..matching import (
     AMOUNT_CENTS,
     build_fiscal_exception_summary,
@@ -392,9 +392,9 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
     _write_caption_band(
         ws, fiscal_caption_row, 1, fiscal_section_end_col,
         (
-            f"Selected current reporting period: PD-{int(selected_period):02d}. Up to "
-            f"{WRITE_OFF_AFTER_PERIODS} periods behind is a Prior Period exception; older items are "
-            f"Current Period Writeoffs (signed deduction). Yearless periods use the selected fiscal year. {quantity_note}"
+            f"Selected current reporting period: PD-{int(selected_period):02d}. One period behind is a Prior Period "
+            f"exception; 2–{WRITE_OFF_AFTER_PERIODS} periods behind is Urgent Prior Period; older items are consolidated "
+            f"as Current Writeoff (signed deduction). Yearless periods use the selected fiscal year. {quantity_note}"
             if has_fiscal_period and selected_period is not None
             else f"No current reporting period was selected. Exceptions are summarized by source period without current/prior classification. {quantity_note}"
             if has_fiscal_period
@@ -417,8 +417,10 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
         classification_col = fiscal_headers.index("Period Classification") + 1
         for offset, classification in enumerate(fiscal_summary["Period Classification"], start=fiscal_data_row):
             fill = (
-                RED_LIGHT
+                SLATE_LIGHT
                 if classification == WRITE_OFF_CLASS
+                else RED_LIGHT
+                if classification == URGENT_PRIOR_CLASS
                 else GREEN_LIGHT
                 if classification == "Current Period"
                 else AMBER
@@ -564,7 +566,7 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
         wo_headers = list(writeoff_frame.columns)
         wo_end_col = len(wo_headers)
         _write_title_band(ws, wo_title_row, 1, max(end_col, wo_end_col),
-                          "CURRENT PERIOD WRITEOFFS | EXCLUDED FROM PROPOSED JE", SLATE)
+                          "CURRENT WRITEOFF | EXCLUDED FROM PROPOSED JE", SLATE)
         _write_caption_band(ws, wo_title_row + 1, 1, max(end_col, wo_end_col),
                             "True unmatched source rows more than three fiscal periods old. Original amounts are retained; "
                             "the signed writeoff adjustment removes each amount from this period's accrual.", SLATE)
@@ -583,7 +585,7 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
         _write_total_row(ws, wo_last_row + 1, 1, wo_end_col,
                          {result.qb_mapping["amount"]: result.metrics["Current Period Writeoff Amount"],
                           "Writeoff Adjustment": -result.metrics["Current Period Writeoff Amount"]},
-                         wo_headers, "CURRENT PERIOD WRITEOFFS TOTAL")
+                         wo_headers, "CURRENT WRITEOFF TOTAL")
         ws.cell(wo_last_row + 1, wo_headers.index("Writeoff Adjustment") + 1).number_format = ACCOUNTING_CURRENCY_FORMAT
         _set_widths(ws, 1, wo_end_col, wo_header_row, wo_last_row + 1)
         dup_title_row = wo_last_row + 4
