@@ -191,7 +191,10 @@ def test_enter_the_workspace_opens_the_chosen_tool_with_its_sample_data():
     assert not at.exception, at.exception
     _button(at, "Enter the workspace").click().run()
     assert not at.exception, at.exception
-    assert dict(at.query_params) == {"demo": ["1"]}
+    # AppTest exposes single query-parameter values as a list in older
+    # Streamlit releases and a scalar string in newer ones. Require the
+    # same exact parameter and value in either representation.
+    assert dict(at.query_params) in ({"demo": ["1"]}, {"demo": "1"})
 
 
 # --- one product language across the landing page, pricing, and workspace ------------------------------------------------

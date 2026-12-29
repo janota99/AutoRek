@@ -3,6 +3,7 @@ disagrees with the verified Workspace calendar, and a genuinely future receipt. 
 is enabled, and P12 purchases are the validated $751,939.21."""
 import io
 from datetime import datetime
+from pathlib import Path
 
 from openpyxl import load_workbook
 from streamlit.testing.v1 import AppTest
@@ -61,7 +62,7 @@ def _run(monkeypatch, tmp_path, snapshot_dir, data, verified=True):
 
     import streamlit as st
     monkeypatch.setattr(st, "file_uploader", lambda label, *a, key=None, **k: Upload(data) if key == "ops_workbook_upload" else None)
-    at = AppTest.from_file("apps/fifo_inventory/app.py", default_timeout=180)
+    at = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py", default_timeout=180)
     at.session_state["suite_fiscal_loaded"] = True
     at.session_state["suite_fiscal_calendar"] = CALENDAR
     at.session_state["suite_fiscal_calendars"] = {CALENDAR.year: CALENDAR}
