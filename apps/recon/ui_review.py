@@ -48,10 +48,10 @@ def render_review_panel(result: ReconciliationResult) -> ReconciliationResult:
         "Decisions are applied here and the workbook is regenerated -- Excel never re-checks record "
         "consumption or exact-cent agreement. Engine classifications are never changed. "
         "Release / Confirm Match / Carry Forward apply to review holds; Exclude applies to JE support "
-        "(or a hold) and needs a supporting reference."
+        "(or a hold) and needs a supporting reference. Current period writeoffs are already excluded."
     )
     ledger = result.qb_dispositions
-    reviewable = ledger.loc[ledger["Final Disposition"].isin(["REVIEW_HOLD", "TRUE_UNMATCHED"])]
+    reviewable = ledger.loc[(ledger["Final Disposition"] == "REVIEW_HOLD") | (ledger["In Proposed JE"] == "Yes")]
     with st.expander(
         f"Reviewable rows ({len(reviewable):,}) and decisions", expanded=bool((ledger["Final Disposition"] == "REVIEW_HOLD").any()),
     ):

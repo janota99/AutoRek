@@ -764,15 +764,10 @@ def test_full_reconciliation_detects_blank_reference_duplicates(qb_mapping, inf_
     assert "Invoice + Amount (PO blank on both rows)" in basis_values
 
 
-def test_fiscal_exception_summary_treats_one_and_two_periods_behind_as_routine(
+def test_fiscal_exception_summary_keeps_three_periods_and_writes_off_older(
     qb_mapping, inf_mapping, make_metadata,
 ):
-    """A prior-period-close trickle is normal: an unresolved QuickBooks
-    exception dated 1 or 2 fiscal periods behind the selected reporting
-    period is a routine "Prior Period" exception, not the alarming
-    "Urgent Prior Period" label -- that label is reserved for a
-    gap wider than PRIOR_PERIOD_URGENT_THRESHOLD periods, which signals a
-    genuinely stale item worth investigating now."""
+    """Exactly three periods behind remains eligible; strictly older is written off."""
     qb_rows = [
         {"PO": "PO-CUR", "Invoice": "INV-CUR", "Amount": 10.00, "Qty": 1, "Period": "5", "Customer": "Acme", "Date": "2026-01-05"},   # current
         {"PO": "PO-P4", "Invoice": "INV-P4", "Amount": 20.00, "Qty": 1, "Period": "4", "Customer": "Acme", "Date": "2026-01-05"},     # 1 behind
@@ -792,8 +787,8 @@ def test_fiscal_exception_summary_treats_one_and_two_periods_behind_as_routine(
     assert classification_by_period["PD-05"] == "Current Period"
     assert classification_by_period["PD-04"] == "Prior Period"
     assert classification_by_period["PD-03"] == "Prior Period"
-    assert classification_by_period["PD-02"] == "Urgent Prior Period"
-    assert classification_by_period["PD-01"] == "Urgent Prior Period"
+    assert classification_by_period["PD-02"] == "Prior Period"
+    assert classification_by_period["PD-01"] == "Current Period Writeoffs"
 
 
 def test_ambiguous_duplicate_candidates_are_withheld_from_accrual(qb_mapping, inf_mapping, make_metadata):

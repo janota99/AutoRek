@@ -162,6 +162,8 @@ def validate_review_decisions(
                     f"{tag}: {decision.action} applies only to review holds (engine disposition is {engine})."
                 )
         if decision.action == ACTION_EXCLUDE:
+            if engine == DISPOSITION_TRUE_UNMATCHED and ledger.at[decision.qb_row_id, "In Proposed JE"] != "Yes":
+                problems.append(f"{tag}: already excluded by the fiscal writeoff policy; cannot exclude twice.")
             if engine not in (DISPOSITION_TRUE_UNMATCHED, DISPOSITION_REVIEW_HOLD):
                 problems.append(f"{tag}: EXCLUDE applies only to JE support or review-hold rows (engine disposition is {engine}).")
             if not str(decision.support_reference or "").strip():
@@ -204,7 +206,7 @@ def _bridge(result: ReconciliationResult, adjustments: pd.DataFrame) -> pd.DataF
         adjustments.loc[adjustments["Reviewer Action"] == ACTION_CONFIRM_MATCH, "Confirmed Amount Difference"].map(_cents).sum()
     )
     lines = [
-        ("Engine Proposed JE (TRUE_UNMATCHED total; never changed)", int(result.metrics["Final Disposition - True Unmatched Rows"]), cents_to_float(engine_cents), "engine"),
+        ("Engine Proposed JE (TRUE_UNMATCHED less current period writeoffs; never changed)", int(result.metrics["Proposed JE Rows"]), cents_to_float(engine_cents), "engine"),
         ("Plus: review holds released to JE", count(ACTION_RELEASE_TO_JE), cents_to_float(int(released)), "adjustment"),
         ("Less: JE support excluded with documentation", count(ACTION_EXCLUDE), cents_to_float(int(excluded)), "adjustment"),
         ("REVIEWER-ADJUSTED JE (calculated)", None, cents_to_float(adjusted_cents), "result"),

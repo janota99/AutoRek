@@ -185,3 +185,22 @@ bumps `MATCHING_RULE_VERSION`.
 - Identifier normalization, reference strength, link vetting, and the evidence findings are part of the matching
   rules: a change to any of them bumps `MATCHING_RULE_VERSION`.
 - Any change here must keep `py -m pytest -W error::FutureWarning` green.
+
+## Current-period writeoffs (accrual policy)
+
+After matching, a TRUE_UNMATCHED primary QuickBooks exception strictly more than three fiscal
+periods behind the selected reporting period is excluded from automated accrual support. Age is
+`13 * (reporting FY - source FY) + reporting period - source period`. Exactly three periods old
+is still Prior Period. Explicit source years are respected. Yearless source periods use the selected
+FY (a future or invalid period is not inferred to be an old period); no selected reporting period
+or missing/invalid source amounts do not establish an automatic writeoff.
+
+Matching dispositions, source row counts and original signed amounts remain unchanged. The policy
+sets the affected ledger row's In Proposed JE to No. Posting Summary splits eligible support from
+writeoffs, preserving the source count and dollar tie-out; the bridge shows gross true unmatched
+and the opposite-signed writeoff adjustment. Unresolved Exceptions shows the writeoff records
+separately and only eligible rows feed the live Excel accrual and manual exclusion formulas.
+A credit writeoff reverses a negative source amount (positive adjustment), not its absolute value.
+Review holds are still a separate, documented reviewer decision population; the automated writeoff
+policy does not mark them as written off or alter matching. This is an accrual exclusion, not a
+posted writeoff transaction or an instruction to delete source records.

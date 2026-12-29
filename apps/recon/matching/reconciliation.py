@@ -63,6 +63,7 @@ from .summaries import (
 )
 from .open_items import build_open_item_insights
 from .validation import validate_reconciliation
+from .writeoffs import writeoff_indexes
 
 
 def build_reconciliation(
@@ -425,6 +426,12 @@ def build_reconciliation(
         paired_rows, qb, set(po_reuse_error_qb_index_map(po_reuse_errors)), match_register,
         candidates=candidates,
     )
+    # Age only genuine unresolved rows after all matching/disposition passes.
+    # Keep the engine classification TRUE_UNMATCHED for source reconciliation;
+    # "In Proposed JE" is a separate accounting treatment.
+    writeoffs = writeoff_indexes(qb, unmatched_qb, qb_mapping, metadata)
+    writeoff_ids = set(qb.loc[list(writeoffs), QB_ID])
+    qb_dispositions.loc[qb_dispositions["QBO Row ID"].isin(writeoff_ids), "In Proposed JE"] = "No"
     assessments = build_match_assessments(
         matches, historical_clearances, unmatched_qb, qb, inf, candidates,
         amount_variance_analysis,
@@ -673,6 +680,10 @@ def build_reconciliation(
         "Reference Review Hold QuickBooks Rows": len(reference_hold_analysis),
         "Reference Review Hold QuickBooks Amount": cents_to_float(_amount_total(qb, reference_hold_qb)),
         **_final_disposition_metrics(qb_dispositions),
+        "Current Period Writeoff Rows": len(writeoffs),
+        "Current Period Writeoff Amount": cents_to_float(_amount_total(qb, writeoffs)),
+        "Proposed JE Rows": len(unmatched_qb) - len(writeoffs),
+        "Proposed JE Amount": cents_to_float(_amount_total(qb, set(unmatched_qb) - writeoffs)),
         "Posting Blockers": "; ".join(posting_blockers) if posting_blockers else "None",
         "Posting Status": "REVIEW REQUIRED" if posting_blockers else "READY TO POST",
         "Posting Authorization": "DO NOT POST" if posting_blockers else "AUTHORIZED BY AUTOMATED CONTROLS",

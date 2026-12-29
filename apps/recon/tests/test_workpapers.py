@@ -648,7 +648,7 @@ def test_unresolved_sheet_has_a_status_color_legend(qb_mapping, inf_mapping, mak
     ]
     assert len(legend_texts) == 4
     # Period classes are named exactly as the fiscal-period summary names them.
-    for name in ("Current Period", "Prior Period / pending review", "Urgent Prior Period"):
+    for name in ("Current Period", "Prior Period / pending review", "Current Period Writeoffs"):
         assert name in legend_texts
     assert any("duplicate" in text.lower() for text in legend_texts)
 
@@ -1455,7 +1455,7 @@ def test_reconciliation_detail_control_strip_ties_to_the_rows_beneath_it(
         f"{outcomes['review_hold']:,} review hold",
         f"{outcomes['unmatched']:,} unmatched",
         f"{outcomes['excluded']:,} {duplicates} excluded",
-        f"Engine JE support: {format_currency(result.metrics['Unresolved QuickBooks Amount'])}",
+        f"Engine JE support: {format_currency(result.metrics['Proposed JE Amount'])}",
     ]
     # The strip is a single narrow row above the header, with the control
     # result beside it in green for a PASS.
@@ -1474,7 +1474,7 @@ def test_reconciliation_detail_strip_uses_singular_nouns():
     from apps.recon.workpapers import _control_strip_text
 
     class Stub:
-        metrics = {"Unresolved QuickBooks Amount": 0.0}
+        metrics = {"Proposed JE Amount": 0.0}
         paired_rows = [{"QB Index": 0, "QB Record Scope": "Primary", "Section": "04 Duplicate QuickBooks"}]
 
     text = _control_strip_text(Stub())
@@ -1620,7 +1620,7 @@ def test_unresolved_exceptions_kpi_blocks_use_explicit_proposed_entry_labels(
     ws = load_workbook(io.BytesIO(build_primary_workbook(result)))["Unresolved Exceptions"]
     labels = [c.value for c in ws[3] if c.value]
     assert labels == [
-        "Unresolved Rows", "Proposed Debit Support", "Proposed Credit Support", "Engine Proposed JE Support",
+        "Accrual-Eligible Rows", "Proposed Debit Support", "Proposed Credit Support", "Engine Proposed JE Support",
     ]
     text = _worksheet_text(ws)
     for old in ("Gross debits", "Credits", "Proposed JE support total", "Unresolved rows"):
@@ -1673,16 +1673,16 @@ def test_unresolved_exceptions_period_classes_are_named_consistently(qb_mapping,
             if col != class_col:
                 assert not ws.cell(row, col).fill.fgColor.rgb.endswith((AMBER, GREEN_LIGHT, RED_LIGHT)), (row, col)
         row += 1
-    assert set(classes) == {"Current Period", "Prior Period", "Urgent Prior Period"}
+    assert set(classes) == {"Current Period", "Prior Period", "Current Period Writeoffs"}
     assert classes["Current Period"].fill.fgColor.rgb.endswith(GREEN_LIGHT)
     assert classes["Prior Period"].fill.fgColor.rgb.endswith(AMBER)
-    assert classes["Urgent Prior Period"].fill.fgColor.rgb.endswith(RED_LIGHT)
+    assert classes["Current Period Writeoffs"].fill.fgColor.rgb.endswith(RED_LIGHT)
     # The legend uses those same three names.
     legend = {c.value for r in ws.iter_rows(min_row=5, max_row=fiscal_header[0].row) for c in r if c.value}
-    assert "Current Period" in legend and "Urgent Prior Period" in legend
+    assert "Current Period" in legend and "Current Period Writeoffs" in legend
     assert any(text.startswith("Prior Period") for text in legend)
     caption = next(c.value for r in ws.iter_rows() for c in r if c.value and str(c.value).startswith("Selected current"))
-    assert "Prior Period exception" in caption and "Urgent Prior Period exception" in caption
+    assert "Prior Period exception" in caption and "Current Period Writeoffs" in caption
 
 
 def test_unresolved_exceptions_review_hold_tints_only_its_status_cell(qb_mapping, inf_mapping, make_metadata):
@@ -2404,7 +2404,7 @@ def test_ac001_je_amount_bridges_engine_released_and_excluded(qb_mapping, inf_ma
     )
     debit_formula = next(
         c.value for row in ws.iter_rows(min_row=je_title_row) for c in row
-        if isinstance(c.value, str) and c.value.startswith("=ABS(")
+        if isinstance(c.value, str) and c.value.startswith("=MAX(0,ROUND(")
     )
     assert "ReviewHolds[Amount]" in debit_formula and '"Release to JE"' in debit_formula
     assert "QuickBooksExceptions[Amount]" in debit_formula and '"Exclude"' in debit_formula

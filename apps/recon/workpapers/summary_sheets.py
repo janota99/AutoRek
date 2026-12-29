@@ -41,7 +41,7 @@ from ..excel_styles import (
     _write_total_row,
     fix_row_height,
 )
-from ..matching import parse_fiscal_period, ReconciliationResult
+from ..matching import ReconciliationResult
 from ..matching.core import FISCAL_LABEL
 from ..matching.review_decisions import adjusted_je_amount
 from .tables import (
@@ -260,14 +260,15 @@ def _fiscal_period_consistency_warning(result: ReconciliationResult) -> Optional
     if selected_period is None or not period_col or not len(result.qb_work):
         return None
     default_year = int(result.metadata.get("fiscal_year") or result.run_timestamp.year)
+    from ..matching.writeoffs import exception_period
     periods = [
-        parse_fiscal_period(value, default_year)[0]
+        exception_period(value, selected_period, default_year)
         for value in result.qb_work[period_col]
     ]
-    read = [period for period in periods if period is not None]
+    read = [period for period, _, _, _ in periods if period is not None]
     if not read:
         return None
-    share_selected = sum(1 for period in read if period == int(selected_period)) / len(read)
+    share_selected = sum(1 for _, _, age, _ in periods if age == 0) / len(read)
     if share_selected >= 0.5:
         return None
     from collections import Counter
@@ -411,12 +412,19 @@ def build_posting_summary_sheet(wb: Workbook, result: ReconciliationResult) -> N
     # a row-axis label ("Rows" / "Amount") so the grid reads correctly with
     # or without color.
     def card_value(label: str, kind: str) -> float:
+        if label == "True Unmatched":
+            return metrics["Proposed JE Rows" if kind == "Rows" else "Proposed JE Amount"]
+        if label == "Writeoffs":
+            return metrics[f"Current Period Writeoff {kind}"]
         return metrics[f"Final Disposition - {label} {kind}"]
 
     ribbon_columns = [("Total QBO Rows", None, SLATE_LIGHT)] + [
         ("JE Support (True Unmatched)" if label == "True Unmatched" else label, label, fill)
         for label, fill in _DISPOSITION_CARD_ORDER
     ]
+    # Source amounts (not signed adjustments) in this ribbon preserve the
+    # all-rows and all-dollars control. The bridge below shows the deduction.
+    ribbon_columns.append(("Current Period Writeoffs", "Writeoffs", RED_LIGHT))
     label_row = next_row
     count_row = label_row + 1
     amount_row = count_row + 1
@@ -447,7 +455,7 @@ def build_posting_summary_sheet(wb: Workbook, result: ReconciliationResult) -> N
             cell.fill = PatternFill("solid", fgColor=fill)
             cell.alignment = Alignment(horizontal="right", vertical="center")
             cell.border = _thin_border()
-    fix_row_height(ws, label_row, 28)
+    fix_row_height(ws, label_row, 34)
     fix_row_height(ws, count_row, 20)
     fix_row_height(ws, amount_row, 18)
     next_row = amount_row + 2
@@ -467,7 +475,7 @@ def build_posting_summary_sheet(wb: Workbook, result: ReconciliationResult) -> N
     released_expr = _review_holds_released_expr()
     excluded_expr = _je_support_manual_exclusions_expr(result)
     bridge_rows = [
-        ("Engine Proposed JE (automated TRUE_UNMATCHED total -- immutable)", metrics["Proposed JE Amount"]),
+        ("Engine Proposed JE (true unmatched less writeoffs -- immutable)", metrics["Proposed JE Amount"]),
         ("Plus: Review Holds Released to JE (reviewer)", f"={released_expr}"),
         ("Less: Manual JE Exclusions (reviewer, documented reason required)", f"=-({excluded_expr})"),
     ]
@@ -475,6 +483,19 @@ def build_posting_summary_sheet(wb: Workbook, result: ReconciliationResult) -> N
     value_col_letter = get_column_letter(value_col)
     bridge_value_cells: list[str] = []
     row = bridge_title_row + 1
+    # Memo rows explain the net automated JE without being added again.
+    if metrics["Current Period Writeoff Rows"]:
+        for label, value in (
+            ("Gross true unmatched (before writeoffs)", metrics["Final Disposition - True Unmatched Amount"]),
+            ("Current Period Writeoffs (signed adjustment)", -metrics["Current Period Writeoff Amount"]),
+        ):
+            ws.cell(row, 1, label).font = Font(name=FONT_NAME, size=10, color=TEXT)
+            cell = ws.cell(row, value_col, value)
+            cell.number_format = ACCOUNTING_CURRENCY_FORMAT
+            cell.font = Font(name=FONT_NAME_NUMERIC, size=10, color=TEXT)
+            cell.alignment = Alignment(horizontal="right", vertical="center", indent=1)
+            fix_row_height(ws, row, 18)
+            row += 1
     for label, value in bridge_rows:
         for col in range(1, end_col + 1):
             ws.cell(row, col).fill = PatternFill("solid", fgColor=SLATE_LIGHT)

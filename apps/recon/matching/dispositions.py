@@ -219,9 +219,10 @@ def build_qb_dispositions(
 
 
 def _final_disposition_metrics(dispositions: pd.DataFrame) -> dict[str, Any]:
-    """Row counts and signed dollars per final disposition, straight from the
-    disposition ledger -- and the proposed JE, which is by definition the sum
-    of the TRUE_UNMATCHED rows and nothing else."""
+    """Gross source counts and signed dollars per final disposition.
+
+    The accrual policy computes eligible JE rows/amount separately.
+    """
     labels = {
         DISPOSITION_MATCHED: "Matched",
         DISPOSITION_DUPLICATE_EXCLUDED: "Duplicate Excluded",
@@ -233,7 +234,6 @@ def _final_disposition_metrics(dispositions: pd.DataFrame) -> dict[str, Any]:
         subset = dispositions.loc[dispositions["Final Disposition"] == disposition]
         metrics[f"Final Disposition - {label} Rows"] = len(subset)
         metrics[f"Final Disposition - {label} Amount"] = round(float(subset["Amount"].fillna(0).sum()), 2)
-    metrics["Proposed JE Amount"] = metrics["Final Disposition - True Unmatched Amount"]
     return metrics
 
 

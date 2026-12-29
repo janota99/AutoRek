@@ -197,7 +197,7 @@ def _write_kpi_band(
 _STATUS_COLOR_LEGEND: list[tuple] = [
     (GREEN_LIGHT, None, "Current Period"),
     (AMBER, None, "Prior Period / pending review"),
-    (RED_LIGHT, None, "Urgent Prior Period"),
+    (RED_LIGHT, None, "Current Period Writeoffs"),
     (DUPLICATE_RED_FILL, DUPLICATE_RED_TEXT, "Confirmed duplicate - excluded from JE"),
 ]
 

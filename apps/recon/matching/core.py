@@ -15,7 +15,7 @@ import pandas as pd
 from ..duplicates import AMOUNT_CENTS, IDENTITY_GRADE_ROLES, STABLE_FINGERPRINT_ROLES
 
 
-APP_VERSION = "2.17.0"
+APP_VERSION = "2.18.0"
 
 
 MATCHING_RULE_VERSION = "2026.10-EXACT-FIRST-NO-ORDER-PAIRING"
@@ -31,11 +31,10 @@ MAX_GROUP_POOL_ROWS = 20
 MAX_GROUP_SIZE = 8
 
 
-# A QuickBooks exception dated this many fiscal periods (or fewer) behind the
-# selected reporting period is routine -- prior-period close activity is
-# still normal at that distance. Only a wider gap escalates to "urgent".
-
-PRIOR_PERIOD_URGENT_THRESHOLD = 2
+# Exceptions strictly older than this are excluded by the posting policy.
+WRITE_OFF_AFTER_PERIODS = 3
+# Retain the old exported name for compatibility; no report uses "urgent".
+PRIOR_PERIOD_URGENT_THRESHOLD = WRITE_OFF_AFTER_PERIODS
 
 
 QB_ID = "__REC_QB_ID"
