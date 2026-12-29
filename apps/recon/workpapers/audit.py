@@ -20,6 +20,7 @@ from ..matching import APP_VERSION, MATCHING_RULE_VERSION, ReconciliationResult
 from ..duplicates import DUPLICATE_RULE_VERSION
 from ..matching.export_checks import LIVE_WORKBOOK_CONTROLS
 from ..matching.review_decisions import adjusted_je_amount
+from ..matching.writeoffs import WRITE_OFF_POLICY_VERSION
 from .tables import _write_dataframe_values
 
 
@@ -67,6 +68,7 @@ def build_audit_sheet(wb: Workbook, result: ReconciliationResult) -> None:
         ("Generated (run timestamp)", str(result.run_timestamp)),
         ("Application version", APP_VERSION),
         ("Matching rule version", MATCHING_RULE_VERSION),
+        ("Writeoff policy version", WRITE_OFF_POLICY_VERSION),
         ("Duplicate rule version", DUPLICATE_RULE_VERSION),
         ("Fiscal period / year", f"{md.get('fiscal_period')} / {md.get('fiscal_year')}"),
         ("QuickBooks file", f"{md.get('qb_filename')}  (SHA-256 {md.get('qb_sha256')})"),
@@ -88,6 +90,8 @@ def build_audit_sheet(wb: Workbook, result: ReconciliationResult) -> None:
     row = _write_table(ws, 4, identity, "RUN IDENTITY", "Compare these across exports to tell runs apart.", SLATE, set())
 
     je_summary = pd.DataFrame([
+        ("Gross true unmatched", result.metrics["Final Disposition - True Unmatched Amount"]),
+        ("Current Writeoff (signed adjustment)", -result.metrics["Current Period Writeoff Amount"]),
         ("Engine proposed JE (never changed)", result.metrics["Proposed JE Amount"]),
         ("Reviewer-adjusted JE (calculated)", adjusted_je_amount(result)),
     ], columns=["Item", "Value"])

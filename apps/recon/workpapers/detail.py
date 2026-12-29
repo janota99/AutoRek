@@ -297,8 +297,7 @@ def qb_record_outcomes(result: ReconciliationResult) -> dict[str, int]:
     same four final dispositions the disposition ledger records: reconciled
     (an accepted match, including a prior-period clearance), an excluded
     exact duplicate, a review hold (withheld from the journal entry pending a
-    decision), or a true unmatched transaction (the only kind that feeds the
-    JE). Counted from the same paired rows the sheet lists, so the control
+    decision), or a true unmatched transaction (eligible for the JE unless written off). Counted from the same paired rows the sheet lists, so the control
     strip can never disagree with the rows beneath it."""
     records = reconciled = excluded = review_hold = 0
     for row in result.paired_rows:
@@ -336,7 +335,7 @@ def _control_strip_text(result: ReconciliationResult) -> str:
         f"{outcomes['review_hold']:,} review hold",
         f"{outcomes['unmatched']:,} unmatched",
         f"{outcomes['excluded']:,} {duplicates} excluded",
-        f"Engine JE support: {format_currency(result.metrics['Unresolved QuickBooks Amount'])}",
+        f"Engine JE support: {format_currency(result.metrics['Proposed JE Amount'])}",
     ))
 
 

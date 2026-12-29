@@ -24,6 +24,7 @@ from shared.status import status_badge, status_styler
 from shared.styles import inject_page
 
 from .matching import QB_ID, ReconciliationResult, numeric_sum
+from .matching.writeoffs import result_writeoff_indexes, WRITE_OFF_CLASS
 from .run_history import keep_workpaper
 from .ui_review import render_review_panel
 from .utils import format_currency
@@ -513,7 +514,8 @@ def render_run_summary(result: "ReconciliationResult") -> None:
 
     body = (
         f"{matched:,} of {qb_rows:,} QuickBooks rows matched exactly to the cent. "
-        f"{unresolved:,} QuickBooks row(s) unresolved (proposed journal entry {je_amount}); "
+        f"{unresolved:,} QuickBooks row(s) unresolved (proposed journal entry {je_amount}; "
+        f"{m.get('Current Period Writeoff Rows', 0):,} current period writeoff(s) excluded); "
         f"{unmatched_inf:,} Infinium row(s) unmatched. Next: {next_step}"
     )
     render_notice_panel(headline, body, tone=tone, icon=icon)
@@ -586,7 +588,7 @@ def render_result(result: ReconciliationResult, run_started: Optional[float] = N
             render_kpi(
                 "Proposed JE (true unmatched)",
                 format_currency(metrics["Proposed JE Amount"]),
-                f"{metrics['Unresolved QuickBooks Rows']:,} transactions",
+                f"{metrics['Proposed JE Rows']:,} eligible transactions; {metrics['Current Period Writeoff Rows']:,} writeoffs excluded",
             )
         with cols[2]:
             render_kpi(
@@ -675,6 +677,11 @@ def render_result(result: ReconciliationResult, run_started: Optional[float] = N
                 )
                 for idx in result.unmatched_qb
             ]
+        writeoffs = result_writeoff_indexes(result)
+        if writeoffs:
+            unresolved.loc[unresolved.index.isin(writeoffs), "Exception Status"] = WRITE_OFF_CLASS
+            st.caption(f"{len(writeoffs):,} current period writeoff(s) excluded from accrual: "
+                       f"{format_currency(-metrics['Current Period Writeoff Amount'])} signed adjustment.")
         if unresolved.empty:
             st.caption("No unresolved QuickBooks exceptions remain.")
         else:
@@ -682,7 +689,8 @@ def render_result(result: ReconciliationResult, run_started: Optional[float] = N
         st.metric("Proposed journal-entry support total", format_currency(metrics["Proposed JE Amount"]))
         st.caption(
             "Only TRUE UNMATCHED QuickBooks transactions -- no Infinium support after every matching pass -- "
-            "feed this net signed amount. Review credits and reversals before posting."
+            "feed this net signed amount, excluding items more than three fiscal periods old. "
+            "Review credits and reversals before posting."
         )
         held = result.qb_dispositions.loc[result.qb_dispositions["Final Disposition"] == "REVIEW_HOLD"]
         if not held.empty:

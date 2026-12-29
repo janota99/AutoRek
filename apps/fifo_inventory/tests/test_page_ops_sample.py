@@ -1,5 +1,6 @@
 """The central operations-workbook upload also offers built-in demo data, like Recon's uploaders."""
 from datetime import date
+from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
 
@@ -30,7 +31,7 @@ def test_the_sample_workbook_reads_cleanly_through_the_real_importer():
 def test_use_sample_data_fills_the_central_upload_and_keeps_close_disabled(monkeypatch, tmp_path):
     monkeypatch.setenv("FISCAL_SETTINGS_PATH", str(tmp_path / "fiscal.json"))
     monkeypatch.setattr(materials, "ALIASES_PATH", tmp_path / "aliases.json")
-    at = AppTest.from_file("apps/fifo_inventory/app.py", default_timeout=180)
+    at = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py", default_timeout=180)
     at.session_state["suite_fiscal_loaded"] = True
     at.session_state["suite_fiscal_calendar"] = CALENDAR
     at.session_state["suite_fiscal_calendars"] = {CALENDAR.year: CALENDAR}

@@ -1,6 +1,7 @@
 """The Workspace calendar is the authority: a workbook disagreement only warns; a missing or unsaved calendar blocks."""
 import io
 from datetime import datetime
+from pathlib import Path
 
 from openpyxl import load_workbook
 from streamlit.testing.v1 import AppTest
@@ -37,7 +38,7 @@ def _run(monkeypatch, tmp_path, snapshot_dir, calendar, verified=True):
     import streamlit as st
     monkeypatch.setattr(st, "file_uploader", lambda label, *a, key=None, **k: Upload(data) if key == "ops_workbook_upload" else None)
 
-    at = AppTest.from_file("apps/fifo_inventory/app.py", default_timeout=120)
+    at = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py", default_timeout=120)
     at.session_state["suite_fiscal_loaded"] = True
     at.session_state["suite_fiscal_calendar"] = calendar
     at.session_state["suite_fiscal_calendars"] = {calendar.year: calendar}

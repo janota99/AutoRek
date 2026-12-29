@@ -28,7 +28,8 @@ def metadata(**over):
 
 METRICS = {
     "Matched QuickBooks Rows": 412, "Unresolved QuickBooks Rows": 18, "Unmatched Infinium Rows": 3,
-    "Final Disposition - Review Hold Rows": 2, "Proposed JE Amount": 1234.56, "Matched Amount Difference": 0.0,
+    "Final Disposition - Review Hold Rows": 2, "Current Period Writeoff Rows": 3,
+    "Current Period Writeoff Amount": 42.15, "Proposed JE Amount": 1234.56, "Matched Amount Difference": 0.0,
     "Control Status": "PASS", "Posting Status": "REVIEW REQUIRED", "Posting Blockers": "2 holds",
     "Posting Authorization": "DO NOT POST", "Some Other Metric": 99,
 }

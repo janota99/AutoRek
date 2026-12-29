@@ -618,6 +618,8 @@ def build_legacy_exceptions_sheet(wb: Workbook, result: ReconciliationResult) ->
         [r for r in qb_side_rows if r.get("Section") in _LEGACY_QB_DUPLICATE_SECTIONS]
     )
 
+    from ..matching.writeoffs import result_writeoff_indexes, WRITE_OFF_CLASS
+    writeoff_indexes = result_writeoff_indexes(result)
     fiscal_summary = build_fiscal_exception_summary(result)
     fiscal_headers = list(fiscal_summary.columns)
     fiscal_end_col = max(len(fiscal_headers), 1)
@@ -642,7 +644,7 @@ def build_legacy_exceptions_sheet(wb: Workbook, result: ReconciliationResult) ->
         _format_body_block(ws, summary_data_row, summary_last_row, 1, fiscal_end_col, NAVY_LIGHT)
         _apply_number_formats(
             ws, fiscal_headers, summary_data_row, summary_last_row, 1,
-            {"Net Exception Amount"}, {"Exception Count", "Exception Quantity"},
+            {"Gross Exception Amount", "Writeoff Adjustment", "Exceptions to Accrue"}, {"Exception Count", "Exception Quantity"},
         )
     else:
         summary_last_row = summary_header_row
@@ -652,10 +654,15 @@ def build_legacy_exceptions_sheet(wb: Workbook, result: ReconciliationResult) ->
         {
             "Exception Count": float(fiscal_summary["Exception Count"].sum()) if len(fiscal_summary) else 0,
             "Exception Quantity": float(fiscal_summary["Exception Quantity"].sum()) if len(fiscal_summary) else 0,
-            "Net Exception Amount": float(fiscal_summary["Net Exception Amount"].sum()) if len(fiscal_summary) else 0,
+            "Gross Exception Amount": result.metrics["Final Disposition - True Unmatched Amount"],
+            "Writeoff Adjustment": -result.metrics["Current Period Writeoff Amount"],
+            "Exceptions to Accrue": result.metrics["Proposed JE Amount"],
         },
         fiscal_headers, "TOTAL EXCEPTIONS",
     )
+    _apply_number_formats(ws, fiscal_headers, summary_total_row, summary_total_row, 1,
+                          {"Gross Exception Amount", "Writeoff Adjustment", "Exceptions to Accrue"},
+                          {"Exception Count", "Exception Quantity"})
     _set_widths(ws, 1, fiscal_end_col, summary_header_row, summary_total_row)
 
     header_row = summary_total_row + 3
@@ -671,6 +678,7 @@ def build_legacy_exceptions_sheet(wb: Workbook, result: ReconciliationResult) ->
                 _legacy_row_values(record.get("QB Index"), record.get("QB Record Scope"), result.qb_work, None, qb_headers)
                 + [
                     row_period(record),
+                    WRITE_OFF_CLASS if record.get("QB Index") in writeoff_indexes else
                     _legacy_section_label(str(record.get("Section", ""))),
                     record.get("Referenced Match Ref.") or None,
                     f"{record.get('Match Result', '')} -- {record.get('Explanation', '')}",

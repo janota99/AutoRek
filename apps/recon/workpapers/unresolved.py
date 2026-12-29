@@ -35,6 +35,7 @@ from ..excel_styles import (
     fix_row_height,
 )
 from ..matching.review_decisions import WORKBOOK_DISPOSITION
+from ..matching.writeoffs import result_writeoff_indexes, URGENT_PRIOR_CLASS, WRITE_OFF_CLASS, WRITE_OFF_AFTER_PERIODS
 from ..matching import (
     AMOUNT_CENTS,
     build_fiscal_exception_summary,
@@ -42,7 +43,6 @@ from ..matching import (
     cents_to_float,
     flag_mask,
     po_reuse_error_qb_index_map,
-    PRIOR_PERIOD_URGENT_THRESHOLD,
     QB_ID,
     ReconciliationResult,
     short_reason_code,
@@ -167,8 +167,10 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
     )
 
     qb_subset_dict = result.qb_work.loc[result.unmatched_qb].to_dict("index")
+    writeoff_indexes = result_writeoff_indexes(result)
+    eligible_indexes = [idx for idx in result.unmatched_qb if idx not in writeoff_indexes]
     records = []
-    for qidx in result.unmatched_qb:
+    for qidx in eligible_indexes:
         row_data = qb_subset_dict[qidx]
         candidate = candidate_map.get(row_data[QB_ID], {})
         po_reuse_id = po_reuse_qb_map.get(qidx)
@@ -189,6 +191,15 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
         )
     frame = pd.DataFrame(records, columns=headers)
     end_col = len(headers)
+    # Separate, read-only source support. The regular Excel exceptions table and
+    # its manual-exclude formula can never count these rows a second time.
+    writeoff_frame = result.qb_work.loc[
+        [idx for idx in result.unmatched_qb if idx in writeoff_indexes], source_headers
+    ].copy()
+    writeoff_frame["Writeoff Row ID"] = [result.qb_work.at[idx, QB_ID] for idx in writeoff_frame.index]
+    writeoff_frame["Writeoff Adjustment"] = [
+        -cents_to_float(result.qb_work.at[idx, AMOUNT_CENTS]) for idx in writeoff_frame.index
+    ]
     amount_col_position = source_headers.index(result.qb_mapping["amount"]) + 1
 
     # duplicate_analysis carries every disposition tier (canonical, excess,
@@ -290,7 +301,7 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
     po_reuse_qb_row_count = result.metrics["PO Re-use Error QuickBooks Rows"]
     po_reuse_net_difference = result.metrics["PO Re-use Error Net Difference"]
 
-    unmatched_qb_amounts = result.qb_work.loc[result.unmatched_qb, AMOUNT_CENTS].tolist()
+    unmatched_qb_amounts = result.qb_work.loc[eligible_indexes, AMOUNT_CENTS].tolist()
     amounts = [cents_or_zero(val) for val in unmatched_qb_amounts]
     net = sum(amounts)
 
@@ -307,7 +318,7 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
     _write_caption_band(
         ws, 2, 1, end_col,
         f"Only TRUE UNMATCHED QuickBooks transactions -- no Infinium support after every matching pass -- feed the "
-        f"proposed journal entry. Duplicates and review holds are excluded and itemized below. "
+        f"proposed journal entry, except current period writeoffs. Writeoffs, duplicates and review holds are excluded and itemized below. "
         "Review every exception before posting.",
         NAVY,
     )
@@ -324,7 +335,7 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
     )
 
     kpis = [
-        ("Unresolved Rows", f"=IFERROR(ROWS({qb_amount_column_expr}),0)", ACCOUNTING_COUNT_FORMAT),
+        ("Accrual-Eligible Rows", f"=IFERROR(ROWS({qb_amount_column_expr}),0)", ACCOUNTING_COUNT_FORMAT),
         (
             "Proposed Debit Support",
             f'=SUMIF({qb_amount_column_expr},">0",{qb_amount_column_expr})',
@@ -381,9 +392,9 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
     _write_caption_band(
         ws, fiscal_caption_row, 1, fiscal_section_end_col,
         (
-            f"Selected current reporting period: PD-{int(selected_period):02d}. A QuickBooks fiscal period up to "
-            f"{PRIOR_PERIOD_URGENT_THRESHOLD} period(s) behind is a Prior Period exception; anything "
-            f"older is an Urgent Prior Period exception. {quantity_note}"
+            f"Selected current reporting period: PD-{int(selected_period):02d}. One period behind is a Prior Period "
+            f"exception; 2–{WRITE_OFF_AFTER_PERIODS} periods behind is Urgent Prior Period; older items are consolidated "
+            f"as Current Writeoff (signed deduction). Yearless periods use the selected fiscal year. {quantity_note}"
             if has_fiscal_period and selected_period is not None
             else f"No current reporting period was selected. Exceptions are summarized by source period without current/prior classification. {quantity_note}"
             if has_fiscal_period
@@ -395,7 +406,7 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
     _write_dataframe_values(ws, fiscal_summary, fiscal_header_row, 1)
     _format_header(
         ws, fiscal_header_row, 1, fiscal_end_col, NAVY,
-        headers=fiscal_headers, amount_columns={"Net Exception Amount"},
+        headers=fiscal_headers, amount_columns={"Gross Exception Amount", "Writeoff Adjustment", "Exceptions to Accrue"},
         quantity_columns={"Exception Count", "Exception Quantity"},
     )
     if len(fiscal_summary):
@@ -406,8 +417,10 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
         classification_col = fiscal_headers.index("Period Classification") + 1
         for offset, classification in enumerate(fiscal_summary["Period Classification"], start=fiscal_data_row):
             fill = (
-                RED_LIGHT
-                if classification == "Urgent Prior Period"
+                SLATE_LIGHT
+                if classification == WRITE_OFF_CLASS
+                else RED_LIGHT
+                if classification == URGENT_PRIOR_CLASS
                 else GREEN_LIGHT
                 if classification == "Current Period"
                 else AMBER
@@ -415,7 +428,7 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
             ws.cell(offset, classification_col).fill = PatternFill("solid", fgColor=fill)
         _apply_number_formats(
             ws, fiscal_headers, fiscal_data_row, fiscal_last_row, 1,
-            {"Net Exception Amount"}, {"Exception Count", "Exception Quantity"},
+            {"Gross Exception Amount", "Writeoff Adjustment", "Exceptions to Accrue"}, {"Exception Count", "Exception Quantity"},
         )
     else:
         fiscal_last_row = fiscal_header_row
@@ -425,11 +438,16 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
         {
             "Exception Count": float(fiscal_summary["Exception Count"].sum()) if len(fiscal_summary) else 0,
             "Exception Quantity": float(fiscal_summary["Exception Quantity"].sum()) if len(fiscal_summary) else 0,
-            "Net Exception Amount": float(fiscal_summary["Net Exception Amount"].sum()) if len(fiscal_summary) else 0,
+            "Gross Exception Amount": result.metrics["Final Disposition - True Unmatched Amount"],
+            "Writeoff Adjustment": -result.metrics["Current Period Writeoff Amount"],
+            "Exceptions to Accrue": result.metrics["Proposed JE Amount"],
         },
         fiscal_headers,
         "TOTAL EXCEPTIONS",
     )
+    _apply_number_formats(ws, fiscal_headers, fiscal_total_row, fiscal_total_row, 1,
+                          {"Gross Exception Amount", "Writeoff Adjustment", "Exceptions to Accrue"},
+                          {"Exception Count", "Exception Quantity"})
     _set_widths(ws, 1, fiscal_end_col, fiscal_header_row, fiscal_total_row)
     ws.column_dimensions["B"].width = max(ws.column_dimensions["B"].width or 0, 34)
 
@@ -451,7 +469,7 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
     if len(frame):
         _format_body_block(ws, data_row, data_row + len(frame) - 1, 1, end_col, NAVY_LIGHT)
         duplicate_qb_rows = _duplicate_source_indexes(result, "QuickBooks")
-        for offset, qidx in enumerate(result.unmatched_qb):
+        for offset, qidx in enumerate(eligible_indexes):
             row = data_row + offset
             ws.cell(row, source_headers.index(result.qb_mapping["amount"]) + 1).number_format = ACCOUNTING_CURRENCY_FORMAT
             ws.cell(row, status_offset).fill = PatternFill("solid", fgColor=AMBER)
@@ -543,6 +561,34 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
         ("JE inclusion", "Excluded", 'General'),
     ]
     dup_title_row = total_row + 10
+    if not writeoff_frame.empty:
+        wo_title_row = total_row + 3
+        wo_headers = list(writeoff_frame.columns)
+        wo_end_col = len(wo_headers)
+        _write_title_band(ws, wo_title_row, 1, max(end_col, wo_end_col),
+                          "CURRENT WRITEOFF | EXCLUDED FROM PROPOSED JE", SLATE)
+        _write_caption_band(ws, wo_title_row + 1, 1, max(end_col, wo_end_col),
+                            "True unmatched source rows more than three fiscal periods old. Original amounts are retained; "
+                            "the signed writeoff adjustment removes each amount from this period's accrual.", SLATE)
+        wo_header_row = wo_title_row + 2
+        wo_last_row = wo_header_row + len(writeoff_frame)
+        _write_dataframe_values(ws, writeoff_frame, wo_header_row, 1)
+        wo_amount_columns = {result.qb_mapping["amount"], "Writeoff Adjustment"}
+        _format_header(ws, wo_header_row, 1, wo_end_col, SLATE, headers=wo_headers,
+                       amount_columns=wo_amount_columns)
+        _format_body_block(ws, wo_header_row + 1, wo_last_row, 1, wo_end_col, SLATE_LIGHT)
+        _apply_number_formats(ws, wo_headers, wo_header_row + 1, wo_last_row, 1,
+                              wo_amount_columns, {qb_quantity_header or ""})
+        for offset, row_id in enumerate(writeoff_frame["Writeoff Row ID"], wo_header_row + 1):
+            _apply_row_id_hyperlink(ws, offset, wo_headers.index("Writeoff Row ID") + 1,
+                                    qb_id_row_map.get(str(row_id)))
+        _write_total_row(ws, wo_last_row + 1, 1, wo_end_col,
+                         {result.qb_mapping["amount"]: result.metrics["Current Period Writeoff Amount"],
+                          "Writeoff Adjustment": -result.metrics["Current Period Writeoff Amount"]},
+                         wo_headers, "CURRENT WRITEOFF TOTAL")
+        ws.cell(wo_last_row + 1, wo_headers.index("Writeoff Adjustment") + 1).number_format = ACCOUNTING_CURRENCY_FORMAT
+        _set_widths(ws, 1, wo_end_col, wo_header_row, wo_last_row + 1)
+        dup_title_row = wo_last_row + 4
     dup_caption_row = dup_title_row + 1
     dup_kpi_label_row = dup_title_row + 2
     dup_kpi_value_row = dup_title_row + 3
@@ -780,7 +826,7 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
         f"{po_reuse_group_count:,} PO(s) appear more than once in the unresolved QuickBooks pool "
         "with a grouped total that does not tie exactly to the grouped Infinium total for the same "
         "PO. A row with Infinium evidence for its PO is held (see the Review Hold section) and is not "
-        "accrued; a row with none remains in the exceptions table. This section shows the grouped PO "
+        "accrued; a row with none remains unmatched, subject to the fiscal writeoff policy. This section shows the grouped PO "
         "detail so the pattern is traceable instead of reading as several unrelated exceptions."
         if po_reuse_group_count
         else "No PO Re-use Errors were identified (every PO repeated in the unresolved QuickBooks "
@@ -867,20 +913,22 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
     _write_caption_band(
         ws, je_caption_row, 1, section_end_col,
         "Post only after review. Debit 017-00000-110160.0 Accrued Income and credit "
-        "017-91000-400000-0 Income-Manufacturing for the reviewer-adjusted JE (the engine's TRUE_UNMATCHED "
-        "total, plus Review Holds released to JE, less any documented manual exclusions -- see the "
-        "Posting Summary bridge); evaluate reversals and negative source values before posting.",
+        "017-91000-400000-0 Income-Manufacturing for a positive reviewer-adjusted JE (reverse for a negative JE). "
+        "The engine's TRUE_UNMATCHED total less current period writeoffs, plus Review Holds released to JE, "
+        "less documented manual exclusions -- see the Posting Summary bridge.",
         SLATE,
     )
     _write_dataframe_values(ws, je_frame, je_header_row, 1)
-    je_amount_formula = (
-        f"=ABS({qb_amount_sum_expr}+{_review_holds_released_expr()}"
-        f"-{_je_support_manual_exclusions_expr(result)})"
+    signed_je_expr = (
+        f"ROUND({qb_amount_sum_expr}+{_review_holds_released_expr()}"
+        f"-{_je_support_manual_exclusions_expr(result)},2)"
     )
-    ws.cell(je_data_row, 4, je_amount_formula)
-    ws.cell(je_data_row, 5, 0.0)
-    ws.cell(je_data_row + 1, 4, 0.0)
-    ws.cell(je_data_row + 1, 5, je_amount_formula)
+    positive_je_formula = f"=MAX(0,{signed_je_expr})"
+    negative_je_formula = f"=MAX(0,-{signed_je_expr})"
+    ws.cell(je_data_row, 4, positive_je_formula)
+    ws.cell(je_data_row, 5, negative_je_formula)
+    ws.cell(je_data_row + 1, 4, negative_je_formula)
+    ws.cell(je_data_row + 1, 5, positive_je_formula)
     _format_header(
         ws, je_header_row, 1, len(je_headers), SLATE,
         headers=je_headers, amount_columns={"Debit", "Credit"},
@@ -900,6 +948,7 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
     for row in range(je_data_row, je_total_row + 1):
         for col in (4, 5):
             ws.cell(row, col).protection = Protection(locked=True)
+            ws.cell(row, col).number_format = ACCOUNTING_CURRENCY_FORMAT
     ws.column_dimensions["A"].width = max(ws.column_dimensions["A"].width or 0, 24)
     ws.column_dimensions["B"].width = max(ws.column_dimensions["B"].width or 0, 23)
     ws.column_dimensions["C"].width = max(ws.column_dimensions["C"].width or 0, 28)

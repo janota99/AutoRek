@@ -22,7 +22,6 @@ from .core import (
     numeric_quantity_sum,
     pack_size,
     parse_fiscal_period,
-    PRIOR_PERIOD_URGENT_THRESHOLD,
     PRODUCT_REVIEW_LABELS,
     PRODUCT_STANDARD,
     QB_ID,
@@ -442,84 +441,57 @@ def build_exception_analysis(
 
 
 def build_fiscal_exception_summary(result: ReconciliationResult) -> pd.DataFrame:
-    """Summarize unresolved primary QuickBooks exceptions by source period."""
+    """Source period totals with all eligible old periods consolidated as Current Writeoff."""
+    from .writeoffs import (
+        exception_period, result_writeoff_indexes, writeoff_period_label,
+        URGENT_PRIOR_CLASS, WRITE_OFF_CLASS,
+    )
+
     columns = [
         "Fiscal Period", "Period Classification", "Exception Count",
-        "Exception Quantity", "Net Exception Amount",
+        "Exception Quantity", "Gross Exception Amount", "Writeoff Adjustment", "Exceptions to Accrue",
     ]
     if not result.unmatched_qb:
         return pd.DataFrame(columns=columns)
-
-    period_column = result.qb_mapping.get("period")
-    quantity_column = result.qb_mapping.get("quantity")
+    period_col = result.qb_mapping.get("period")
+    quantity_col = result.qb_mapping.get("quantity")
+    selected_year = result.metadata.get("fiscal_year")
     selected_period = result.metadata.get("fiscal_period")
-    default_year = int(result.metadata.get("fiscal_year", result.run_timestamp.year))
     work = result.qb_work.loc[result.unmatched_qb].copy()
-    work["__EXCEPTION_QUANTITY"] = (
-        pd.to_numeric(work[quantity_column], errors="coerce").fillna(0)
-        if quantity_column and quantity_column in work.columns
-        else 0.0
-    )
-    work["__EXCEPTION_AMOUNT"] = work[AMOUNT_CENTS].map(cents_to_float)
-    if not period_column or period_column not in work.columns:
-        return pd.DataFrame(
-            [{
-                "Fiscal Period": "Not available",
-                "Period Classification": "Fiscal Period Not Available",
-                "Exception Count": len(work),
-                "Exception Quantity": float(work["__EXCEPTION_QUANTITY"].sum()),
-                "Net Exception Amount": float(work["__EXCEPTION_AMOUNT"].sum()),
-            }],
-            columns=columns,
-        )
-
-    work["__PERIOD_NUMBER"] = work[period_column].map(
-        lambda value: parse_fiscal_period(value, default_year)[0]
-    )
-    work["Fiscal Period"] = work["__PERIOD_NUMBER"].map(
-        lambda value: f"PD-{int(value):02d}" if pd.notna(value) else "Unspecified"
-    )
-
-    def classify(value: Any) -> str:
-        if pd.isna(value):
-            return "Unspecified Period - Review"
-        if selected_period is None:
-            return "Reporting Period Not Selected"
-        if int(value) == int(selected_period):
-            return "Current Period"
-        periods_behind = int(selected_period) - int(value)
-        # A row from the immediate prior period (or the one before that) is
-        # routine -- the prior period's close is often still trickling in
-        # when this period's reconciliation runs. Only a gap wider than that
-        # signals a genuinely stale, investigate-now exception.
-        if 0 < periods_behind <= PRIOR_PERIOD_URGENT_THRESHOLD:
-            return "Prior Period"
-        return "Urgent Prior Period"
-
-    work["Period Classification"] = work["__PERIOD_NUMBER"].map(classify)
-    work["__URGENCY_SORT"] = work["Period Classification"].map(
-        {
-            "Urgent Prior Period": 1,
-            "Prior Period": 2,
-            "Unspecified Period - Review": 3,
-            "Reporting Period Not Selected": 4,
-            "Current Period": 5,
-        }
-    )
-    summary = (
-        work.groupby(
-            ["Fiscal Period", "Period Classification", "__URGENCY_SORT", "__PERIOD_NUMBER"],
-            as_index=False,
-            dropna=False,
-        )
-        .agg(**{
-            "Exception Count": (QB_ID, "size"),
-            "Exception Quantity": ("__EXCEPTION_QUANTITY", "sum"),
-            "Net Exception Amount": ("__EXCEPTION_AMOUNT", "sum"),
-        })
-        .sort_values(["__URGENCY_SORT", "__PERIOD_NUMBER"], na_position="last")
-    )
-    return summary.reindex(columns=columns).reset_index(drop=True)
+    writeoffs = result_writeoff_indexes(result)
+    groups = {}
+    for idx, row in work.iterrows():
+        if not period_col or period_col not in work.columns:
+            period, year, age, classification = None, None, None, "Fiscal Period Not Available"
+            label = "Not available"
+        else:
+            period, year, age, classification = exception_period(row[period_col], selected_period, selected_year)
+            label = (f"PD-{period:02d}" + (f"-{year}" if year != selected_year else "")
+                     if period is not None else "Unspecified")
+            if classification == WRITE_OFF_CLASS and idx not in writeoffs:
+                classification = "Invalid Amount - Review"
+        if idx in writeoffs:
+            # One adjustment, not one row for every old source fiscal period.
+            # The transaction-level writeoff detail retains all original periods.
+            key = (writeoff_period_label(selected_period, selected_year), WRITE_OFF_CLASS, None)
+        else:
+            key = (label, classification, age)
+        group = groups.setdefault(key, [0, 0.0, 0, 0])
+        group[0] += 1
+        quantity = pd.to_numeric(row.get(quantity_col), errors="coerce") if quantity_col else 0
+        group[1] += float(quantity) if pd.notna(quantity) else 0
+        cents = cents_or_zero(row[AMOUNT_CENTS])
+        group[2] += cents
+        if idx in writeoffs:
+            group[3] -= cents
+    order = {"Current Period": 0, "Prior Period": 1, URGENT_PRIOR_CLASS: 2, WRITE_OFF_CLASS: 4}
+    records = []
+    for (label, classification, age), (count, qty, gross, adjustment) in sorted(
+        groups.items(), key=lambda item: (order.get(item[0][1], 3), item[0][2] or 0, item[0][0])
+    ):
+        records.append([label, classification, count, qty, cents_to_float(gross),
+                        cents_to_float(adjustment), cents_to_float(gross + adjustment)])
+    return pd.DataFrame(records, columns=columns)
 
 
 def build_controls(

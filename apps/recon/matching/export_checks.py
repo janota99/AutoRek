@@ -29,6 +29,7 @@ from .core import (
     ReconciliationResult,
     valid_cents,
 )
+from .writeoffs import result_writeoff_indexes
 from .labels import (
     DISPOSITION_DUPLICATE_EXCLUDED,
     DISPOSITION_MATCHED,
@@ -205,8 +206,17 @@ def verify_result(result: ReconciliationResult) -> pd.DataFrame:
     # ---- 7. the proposed JE is exactly the eligible exception support
     je_ids = set(ledger.loc[ledger["In Proposed JE"] == "Yes", "QBO Row ID"])
     je_cents = sum(id_to_cents[i] for i in je_ids)
-    _check(rows, "Proposed JE rows are exactly the TRUE_UNMATCHED exception rows", "Identity",
-           je_ids == unmatched_q, f"JE only: {_fmt(je_ids - unmatched_q)}; exceptions only: {_fmt(unmatched_q - je_ids)}")
+    writeoff_ids = {qb_id[i] for i in result_writeoff_indexes(result)}
+    eligible_ids = unmatched_q - writeoff_ids
+    writeoff_cents = sum(id_to_cents[i] for i in writeoff_ids)
+    _check(rows, "Proposed JE rows are exactly TRUE_UNMATCHED less fiscal writeoffs", "Identity",
+           je_ids == eligible_ids, f"JE only: {_fmt(je_ids - eligible_ids)}; missing eligible: {_fmt(eligible_ids - je_ids)}")
+    _check(rows, "Writeoffs and eligible JE support partition true unmatched rows and signed cents", "Amount",
+           metrics.get("Current Period Writeoff Rows", 0) == len(writeoff_ids)
+           and round(metrics.get("Current Period Writeoff Amount", 0) * 100) == writeoff_cents
+           and metrics.get("Proposed JE Rows", len(unmatched_q)) == len(eligible_ids)
+           and je_cents + writeoff_cents == sum(id_to_cents[i] for i in unmatched_q),
+           f"{len(writeoff_ids)} writeoffs; {writeoff_cents} signed source cents")
     _check(rows, "Proposed JE amount equals the sum of its exception rows", "Amount",
            round(metrics["Proposed JE Amount"] * 100) == je_cents,
            f"{metrics['Proposed JE Amount']} vs {je_cents / 100:.2f}")
@@ -225,6 +235,8 @@ def verify_result(result: ReconciliationResult) -> pd.DataFrame:
         ids = list(adjustments["QuickBooks Row ID"])
         _check(rows, "Each reviewer adjustment names a distinct primary QuickBooks row", "Identity",
                len(ids) == len(set(ids)) and set(ids) <= set(qb[QB_ID]), "")
+        _check(rows, "Reviewer adjustments cannot deduct fiscal writeoffs a second time", "Identity",
+               not set(ids) & writeoff_ids, _fmt(set(ids) & writeoff_ids))
         engine_by_row = dict(zip(ledger["QBO Row ID"], ledger["Final Disposition"]))
         changed = [
             r["QuickBooks Row ID"] for r in adjustments.to_dict("records")

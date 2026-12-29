@@ -1,4 +1,6 @@
 """The Build your template step: settings that need no file, the order of the page, and a library that cannot stall it."""
+from pathlib import Path
+
 import pytest
 from streamlit.testing.v1 import AppTest
 
@@ -50,7 +52,7 @@ def _page(monkeypatch, config=None, fail=None):
     monkeypatch.setattr(ui, "_db_config", lambda: config)
     if fail is not None:
         monkeypatch.setattr(ui, "tenant_connection", fail)
-    at = AppTest.from_file("apps/recon/app.py", default_timeout=60)
+    at = AppTest.from_file(Path(__file__).resolve().parents[2] / "app.py", default_timeout=60)
     at.session_state["recon_mode"] = "Custom mapping"
     at.run()
     assert not at.exception, at.exception

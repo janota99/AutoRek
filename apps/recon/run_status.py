@@ -14,11 +14,13 @@ SUMMARY_LABELS = {
     "Unresolved QuickBooks Rows": "Unresolved QuickBooks rows",
     "Unmatched Infinium Rows": "Unmatched Infinium rows",
     "Final Disposition - Review Hold Rows": "Rows on review hold",
+    "Current Period Writeoff Rows": "Current period writeoff rows",
+    "Current Period Writeoff Amount": "Writeoff source amount",
     "Proposed JE Amount": "Proposed journal entry",
     "Matched Amount Difference": "Matched amount difference",
     "Control Status": "Automated controls",
 }
-MONEY_KEYS = ("Proposed JE Amount", "Matched Amount Difference")
+MONEY_KEYS = ("Proposed JE Amount", "Matched Amount Difference", "Current Period Writeoff Amount")
 
 
 def summarize_run(metrics: Mapping[str, Any]) -> dict[str, Any]:
