@@ -441,10 +441,10 @@ def build_exception_analysis(
 
 
 def build_fiscal_exception_summary(result: ReconciliationResult) -> pd.DataFrame:
-    """Source period totals with all eligible old periods consolidated as Current Writeoff."""
+    """Source period totals with all eligible old periods consolidated as Written Off."""
     from .writeoffs import (
         exception_period, result_writeoff_indexes, writeoff_period_label,
-        URGENT_PRIOR_CLASS, WRITE_OFF_CLASS,
+        CRITICAL_PRIOR_CLASS, URGENT_PRIOR_CLASS, WRITE_OFF_CLASS,
     )
 
     columns = [
@@ -484,7 +484,7 @@ def build_fiscal_exception_summary(result: ReconciliationResult) -> pd.DataFrame
         group[2] += cents
         if idx in writeoffs:
             group[3] -= cents
-    order = {"Current Period": 0, "Prior Period": 1, URGENT_PRIOR_CLASS: 2, WRITE_OFF_CLASS: 4}
+    order = {"Current Period": 0, "Prior Period": 1, URGENT_PRIOR_CLASS: 2, CRITICAL_PRIOR_CLASS: 3, WRITE_OFF_CLASS: 4}
     records = []
     for (label, classification, age), (count, qty, gross, adjustment) in sorted(
         groups.items(), key=lambda item: (order.get(item[0][1], 3), item[0][2] or 0, item[0][0])

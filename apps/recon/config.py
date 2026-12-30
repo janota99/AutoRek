@@ -27,6 +27,9 @@ ORANGE = "FCE8D5"
 # reported problem. A muted pastel background with a dark, legible maroon
 # text keeps the "this is a problem" signal without the harshness.
 DUPLICATE_RED_FILL = "F8D7DA"
+
+# Critical Prior Period: a stronger red than Urgent (RED_LIGHT) so the two read apart.
+CRITICAL_RED = "F1A9A0"
 DUPLICATE_RED_TEXT = "72232B"
 GOOD_GREEN_FILL = "C6EFCE"
 GOOD_GREEN_TEXT = "006100"

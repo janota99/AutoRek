@@ -15,6 +15,7 @@ from ..config import (
     ACCOUNTING_COUNT_FORMAT,
     ACCOUNTING_CURRENCY_FORMAT,
     AMBER,
+    CRITICAL_RED,
     GREEN_LIGHT,
     NAVY,
     NAVY_LIGHT,
@@ -35,7 +36,7 @@ from ..excel_styles import (
     fix_row_height,
 )
 from ..matching.review_decisions import WORKBOOK_DISPOSITION
-from ..matching.writeoffs import result_writeoff_indexes, URGENT_PRIOR_CLASS, WRITE_OFF_CLASS, WRITE_OFF_AFTER_PERIODS
+from ..matching.writeoffs import result_writeoff_indexes, CRITICAL_PRIOR_CLASS, URGENT_PRIOR_CLASS, WRITE_OFF_CLASS, WRITE_OFF_AFTER_PERIODS
 from ..matching import (
     AMOUNT_CENTS,
     build_fiscal_exception_summary,
@@ -393,8 +394,8 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
         ws, fiscal_caption_row, 1, fiscal_section_end_col,
         (
             f"Selected current reporting period: PD-{int(selected_period):02d}. One period behind is a Prior Period "
-            f"exception; 2–{WRITE_OFF_AFTER_PERIODS} periods behind is Urgent Prior Period; older items are consolidated "
-            f"as Current Writeoff (signed deduction). Yearless periods use the selected fiscal year. {quantity_note}"
+            f"exception; 2 periods behind is Urgent Prior Period; {WRITE_OFF_AFTER_PERIODS} behind is Critical Prior Period; "
+            f"older items are consolidated as Written Off (signed deduction, excluded from the accrual). Yearless periods use the selected fiscal year. {quantity_note}"
             if has_fiscal_period and selected_period is not None
             else f"No current reporting period was selected. Exceptions are summarized by source period without current/prior classification. {quantity_note}"
             if has_fiscal_period
@@ -419,6 +420,8 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
             fill = (
                 SLATE_LIGHT
                 if classification == WRITE_OFF_CLASS
+                else CRITICAL_RED
+                if classification == CRITICAL_PRIOR_CLASS
                 else RED_LIGHT
                 if classification == URGENT_PRIOR_CLASS
                 else GREEN_LIGHT

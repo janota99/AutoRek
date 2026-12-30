@@ -7,6 +7,7 @@ from openpyxl.styles import Alignment, Font, PatternFill, Protection
 
 from ..config import (
     AMBER,
+    CRITICAL_RED,
     DUPLICATE_RED_FILL,
     DUPLICATE_RED_TEXT,
     FONT_NAME,
@@ -198,7 +199,8 @@ _STATUS_COLOR_LEGEND: list[tuple] = [
     (GREEN_LIGHT, None, "Current Period"),
     (AMBER, None, "Prior Period / pending review"),
     (RED_LIGHT, None, "Urgent Prior Period"),
-    (SLATE_LIGHT, None, "Current Writeoff"),
+    (CRITICAL_RED, None, "Critical Prior Period"),
+    (SLATE_LIGHT, None, "Written Off"),
     (DUPLICATE_RED_FILL, DUPLICATE_RED_TEXT, "Confirmed duplicate - excluded from JE"),
 ]
 

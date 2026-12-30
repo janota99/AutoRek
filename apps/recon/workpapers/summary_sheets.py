@@ -424,7 +424,7 @@ def build_posting_summary_sheet(wb: Workbook, result: ReconciliationResult) -> N
     ]
     # Source amounts (not signed adjustments) in this ribbon preserve the
     # all-rows and all-dollars control. The bridge below shows the deduction.
-    ribbon_columns.append(("Current Writeoff", "Writeoffs", SLATE_LIGHT))
+    ribbon_columns.append(("Written Off", "Writeoffs", SLATE_LIGHT))
     label_row = next_row
     count_row = label_row + 1
     amount_row = count_row + 1
@@ -487,7 +487,7 @@ def build_posting_summary_sheet(wb: Workbook, result: ReconciliationResult) -> N
     if metrics["Current Period Writeoff Rows"]:
         for label, value in (
             ("Gross true unmatched (before writeoffs)", metrics["Final Disposition - True Unmatched Amount"]),
-            ("Current Writeoff (signed adjustment)", -metrics["Current Period Writeoff Amount"]),
+            ("Written Off (signed adjustment)", -metrics["Current Period Writeoff Amount"]),
         ):
             ws.cell(row, 1, label).font = Font(name=FONT_NAME, size=10, color=TEXT)
             cell = ws.cell(row, value_col, value)

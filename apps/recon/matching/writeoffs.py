@@ -6,12 +6,13 @@ from typing import Any
 
 from .core import (
     parse_fiscal_period, ReconciliationResult, valid_cents,
-    PRIOR_PERIOD_URGENT_THRESHOLD, WRITE_OFF_AFTER_PERIODS,
+    PRIOR_PERIOD_CRITICAL_THRESHOLD, PRIOR_PERIOD_URGENT_THRESHOLD, WRITE_OFF_AFTER_PERIODS,
 )
 from ..duplicates import AMOUNT_CENTS
 
-WRITE_OFF_CLASS = "Current Writeoff"
+WRITE_OFF_CLASS = "Written Off"
 URGENT_PRIOR_CLASS = "Urgent Prior Period"
+CRITICAL_PRIOR_CLASS = "Critical Prior Period"
 WRITE_OFF_POLICY_VERSION = "13-PERIOD-GT-3-v1"
 
 
@@ -43,6 +44,7 @@ def exception_period(value: Any, reporting_period: Any, reporting_year: Any):
     age = 13 * (year - source_year) + current - period
     classification = (
         WRITE_OFF_CLASS if age > WRITE_OFF_AFTER_PERIODS else
+        CRITICAL_PRIOR_CLASS if age > PRIOR_PERIOD_CRITICAL_THRESHOLD else
         URGENT_PRIOR_CLASS if age > PRIOR_PERIOD_URGENT_THRESHOLD else
         "Prior Period" if age > 0 else
         "Current Period" if age == 0 else

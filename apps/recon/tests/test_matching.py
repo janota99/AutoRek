@@ -787,8 +787,8 @@ def test_fiscal_exception_summary_keeps_three_periods_and_writes_off_older(
     assert classification_by_period["PD-05"] == "Current Period"
     assert classification_by_period["PD-04"] == "Prior Period"
     assert classification_by_period["PD-03"] == "Urgent Prior Period"
-    assert classification_by_period["PD-02"] == "Urgent Prior Period"
-    assert classification_by_period["PD-01 and earlier"] == "Current Writeoff"
+    assert classification_by_period["PD-02"] == "Critical Prior Period"
+    assert classification_by_period["PD-01 and earlier"] == "Written Off"
     assert result.metrics["Proposed JE Amount"] == 100.0
 
 

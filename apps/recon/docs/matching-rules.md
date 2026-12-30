@@ -192,8 +192,8 @@ After matching, a TRUE_UNMATCHED primary QuickBooks exception strictly more than
 periods behind the selected reporting period is excluded from automated accrual support. Age is
 `13 * (reporting FY - source FY) + reporting period - source period`. Exactly three periods old
 is still accrual-eligible. The fiscal-period classifications, in order, are Current Period (age 0),
-Prior Period (age 1), Urgent Prior Period (ages 2–3), and Current Writeoff (age 4+). All eligible
-older source periods are consolidated into one Current Writeoff summary row; original source
+Prior Period (age 1), Urgent Prior Period (ages 2–3), and Written Off (age 4+). All eligible
+older source periods are consolidated into one Written Off summary row; original source
 periods remain available at the transaction level. Explicit source years are respected. Yearless source periods use the selected
 FY (a future or invalid period is not inferred to be an old period); no selected reporting period
 or missing/invalid source amounts do not establish an automatic writeoff.

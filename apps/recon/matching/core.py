@@ -34,8 +34,9 @@ MAX_GROUP_SIZE = 8
 # Exceptions strictly older than this are excluded by the posting policy.
 WRITE_OFF_AFTER_PERIODS = 3
 # Only the immediately preceding fiscal period is routine prior-period support.
-# Ages 2–3 are urgent; strictly older rows are writeoffs.
+# Age 2 is urgent, age 3 is critical; strictly older rows are written off.
 PRIOR_PERIOD_URGENT_THRESHOLD = 1
+PRIOR_PERIOD_CRITICAL_THRESHOLD = 2
 
 
 QB_ID = "__REC_QB_ID"
