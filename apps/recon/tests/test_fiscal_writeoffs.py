@@ -167,9 +167,8 @@ def test_all_writeoffs_no_accrual_and_unselected_period_has_no_writeoffs(qb_mapp
     assert result.metrics["Proposed JE Rows"] == 0
     assert result.metrics["Current Period Writeoff Rows"] == 2
     workbook = load_workbook(io.BytesIO(build_primary_workbook(result)))
-    table = workbook["Unresolved Exceptions"].tables["QuickBooksExceptions"]
-    _, first, _, last = range_boundaries(table.ref)
-    assert last == first + 1  # header + total, zero eligible data rows
+    # Zero eligible rows: no table at all. Excel drops a header-and-total-only table and breaks its formulas.
+    assert "QuickBooksExceptions" not in workbook["Unresolved Exceptions"].tables
     unselected = make_result(qb_mapping, inf_mapping, make_metadata, aged, period=None)
     assert unselected.metrics["Current Period Writeoff Rows"] == 0
     assert unselected.metrics["Proposed JE Amount"] == pytest.approx(50.15)
@@ -215,3 +214,51 @@ def test_writeoff_changes_accrual_sign_without_flipping_source_amounts(qb_mappin
     assert ws.cell(title + 3, 5).value.startswith("=MAX(0,-ROUND(")
     assert ws.cell(title + 4, 4).value == ws.cell(title + 3, 5).value
     assert ws.cell(title + 4, 5).value == ws.cell(title + 3, 4).value
+
+
+def _dated_result(qb_mapping, inf_mapping, make_metadata, rows):
+    frame = pd.DataFrame([{"PO": f"PX{i:04d}", "Invoice": f"IX{i:04d}", "Period": p, "Amount": a, "Qty": 1,
+                           "Customer": "Synthetic", "Date": d} for i, (p, a, d) in enumerate(rows)])
+    inf = pd.DataFrame([{"PO": "OTHER998", "Invoice": "OTHER998", "Period": 3, "Amount": 999.99,
+                         "Customer": "Other", "Date": "2026-12-01"}])
+    return build_reconciliation(frame, inf, qb_mapping, inf_mapping,
+                                make_metadata(fiscal_period=3, fiscal_year=2027), 2027)
+
+
+def test_yearless_periods_from_last_year_are_aged_by_their_dates(qb_mapping, inf_mapping, make_metadata):
+    """QuickBooks writes last year's Period 12 as a bare 12; in Period 3 it is four periods old, not nine ahead."""
+    result = _dated_result(qb_mapping, inf_mapping, make_metadata, [
+        (3, 100.00, "11/28/2026"), (12, 20.00, "08/27/2026"), ("PD-13", 30.00, "09/28/2026"),
+        (12, 7.00, None),                 # no date, no evidence
+        (13, 5.00, "12/15/2026"),         # dated inside the reporting period
+        ("P12-2027", 3.00, "08/27/2026"), # the source states its year
+    ])
+    ledger = result.qb_dispositions.set_index("QBO Row ID")["In Proposed JE"]
+    assert list(ledger) == ["Yes", "No", "Yes", "Yes", "Yes", "Yes"]
+    assert result.metrics["Current Period Writeoff Amount"] == pytest.approx(20.00)
+    summary = build_fiscal_exception_summary(result)
+    counts = summary.groupby("Period Classification")["Exception Count"].sum()
+    assert counts[WRITE_OFF_CLASS] == 1
+    assert counts["Critical Prior Period"] == 1
+    assert counts["Future Period - Review"] == 3
+    assert result.export_controls["Status"].eq("PASS").all()
+
+
+def test_no_formula_names_a_table_that_was_not_written(qb_mapping, inf_mapping, make_metadata):
+    """Excel drops a table with no data row, and every formula naming it (the AC001 entry included) becomes #REF!."""
+    no_holds = _dated_result(qb_mapping, inf_mapping, make_metadata, [(3, 100.00, "11/28/2026")])
+    nothing_open = make_result(qb_mapping, inf_mapping, make_metadata, [("P12-2026", 50.00)], matched=True)
+    for result in (no_holds, nothing_open):
+        assert result.metrics["Final Disposition - Review Hold Rows"] == 0
+        wb = load_workbook(io.BytesIO(build_primary_workbook(result)))
+        tables = {name: ref for ws in wb for name, ref in ws.tables.items()}
+        assert "ReviewHolds" not in tables
+        for ws in wb:
+            for table in ws.tables.values():
+                _, first, _, last = range_boundaries(table.ref)
+                assert last - first - (table.totalsRowCount or 0) >= 1, table.displayName
+            for row in ws.iter_rows():
+                for cell in row:
+                    if isinstance(cell.value, str) and cell.value.startswith("="):
+                        for name in ("ReviewHolds", "QuickBooksExceptions"):
+                            assert name not in cell.value or name in tables, (ws.title, cell.coordinate)

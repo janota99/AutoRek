@@ -1,4 +1,6 @@
 """Pre-match input checks: every row and dollar must be accounted for, and bad inputs must be flagged."""
+import pandas as pd
+
 from apps.recon import run_store
 from apps.recon.ingestion import filter_qb_subtotal_rows, read_source_file
 from apps.recon.input_checks import NO_FILE, SourceInput, build_input_checks
@@ -120,3 +122,18 @@ def test_the_import_records_how_many_rows_were_below_the_header():
     data = "\n".join([HEADER, *CLEAN, ",,,,,"]).encode()
     audit = read_source_file(data, "qb.csv", 0).attrs["ingestion_audit"]
     assert audit["source_rows_below_header"] == 3
+
+
+def test_an_amount_far_above_the_rest_is_named_with_its_invoice():
+    from apps.recon.input_checks import OUT_OF_LINE_CHECK
+    def check(amounts):
+        frame = pd.DataFrame({"Num": [f"INV{i}" for i in range(len(amounts))], "Amount": amounts})
+        report = build_input_checks([SourceInput("QuickBooks", frame, frame, "Amount", "a" * 64, "Num")])
+        return report.loc[report["Check"].eq(OUT_OF_LINE_CHECK)]
+    normal = [100.00] * 12
+    row = check(normal + [100000.00]).iloc[0]
+    assert row["Status"] == "WARNING"
+    assert "$100,000.00 (invoice INV12)" in row["Details"]
+    assert check(normal + [-100000.00]).iloc[0]["Status"] == "WARNING"
+    assert check(normal + [250.00, 5.00, 0.00]).iloc[0]["Status"] == "PASS"
+    assert check([100.00, 100000.00]).empty          # too few rows for a typical amount

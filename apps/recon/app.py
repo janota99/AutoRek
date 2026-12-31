@@ -48,7 +48,7 @@ from apps.recon.ingestion import (
     secondary_mapping_panel,
 )
 from apps.recon.matching import APP_VERSION, MATCHING_RULE_VERSION, build_reconciliation
-from apps.recon.input_checks import SourceInput, build_input_checks
+from apps.recon.input_checks import OUT_OF_LINE_CHECK, SourceInput, build_input_checks
 from apps.recon.late_entries_ui import render_late_entry_checks
 from apps.recon.run_history import known_input_runs, record_run, render_history_panel, render_save_notice
 from apps.recon.run_status import (
@@ -689,8 +689,10 @@ def main() -> None:
         ))
         
     input_sources = [
-        SourceInput("QuickBooks", qb_raw, qb_detail, qb_mapping.get("amount"), qb_hash),
-        SourceInput("Infinium", inf_raw, inf_raw, inf_mapping.get("amount"), inf_hash),
+        SourceInput("QuickBooks", qb_raw, qb_detail, qb_mapping.get("amount"), qb_hash,
+                    qb_mapping.get("invoice")),
+        SourceInput("Infinium", inf_raw, inf_raw, inf_mapping.get("amount"), inf_hash,
+                    inf_mapping.get("invoice")),
     ]
     if qb_secondary_detail is not None and qb_secondary_mapping is not None:
         input_sources.append(SourceInput("QuickBooks Secondary (Historical)", qb_secondary_raw, qb_secondary_detail,
@@ -726,6 +728,10 @@ def main() -> None:
             f"source_validation_{key_suffix}_{qb_header_number}_{inf_header_number}",
             "Source validation passed. Both datasets are ready for reconciliation.",
         )
+    for detail in validation_report.loc[
+        validation_report["Check"].eq(OUT_OF_LINE_CHECK) & validation_report["Status"].eq("WARNING"), "Details"
+    ]:
+        st.warning(detail.replace("$", r"\$"))      # one of these can swamp the whole result, so never only in the expander
     with st.expander("Source validation details", expanded=validation_failed):
         st.dataframe(
     validation_report,

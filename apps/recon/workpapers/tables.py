@@ -81,18 +81,30 @@ def _table_totals_row_formula(column_header: str) -> str:
     return f"SUBTOTAL(109,[{_escape_structured_ref_component(column_header)}])"
 
 
-def _review_holds_released_expr() -> str:
+def _has_review_holds(result: "ReconciliationResult") -> bool:
+    return bool(result.metrics["Final Disposition - Review Hold Rows"])
+
+
+def _review_holds_released_expr(result: "ReconciliationResult") -> str:
     """Review Holds items a reviewer released to the JE (structured
     reference, so it resolves from any sheet, not just Unresolved
-    Exceptions -- see the Posting Summary journal-entry bridge)."""
+    Exceptions -- see the Posting Summary journal-entry bridge).
+
+    A literal 0 when nothing is held: Excel discards a table that has no data
+    row, which would turn every formula naming it into #REF!."""
+    if not _has_review_holds(result):
+        return "0"
     amount_col = _table_column_reference("ReviewHolds", "Amount")
     disposition_col = _table_column_reference("ReviewHolds", "Reviewer Disposition")
     return f'SUMIFS({amount_col},{disposition_col},"Release to JE")'
 
 
-def _decisions_missing_support_expr() -> str:
+def _decisions_missing_support_expr(result: "ReconciliationResult") -> str:
     """Count of Review Holds rows with a reviewer decision but no review
-    date or comment -- live, so it follows edits made in Excel."""
+    date or comment -- live, so it follows edits made in Excel. A literal 0
+    when nothing is held (see _review_holds_released_expr)."""
+    if not _has_review_holds(result):
+        return "0"
     disposition = _table_column_reference("ReviewHolds", "Reviewer Disposition")
     date = _table_column_reference("ReviewHolds", "Review Date")
     comment = _table_column_reference("ReviewHolds", "Comment")
@@ -105,7 +117,10 @@ def _decisions_missing_support_expr() -> str:
 def _je_support_manual_exclusions_expr(result: "ReconciliationResult") -> str:
     """True-unmatched JE Support items a reviewer manually excluded, with a
     documented reason -- the engine's own Final Disposition for these rows
-    stays TRUE_UNMATCHED; this is a separate, additive manual adjustment."""
+    stays TRUE_UNMATCHED; this is a separate, additive manual adjustment.
+    A literal 0 when no row is JE support (see _review_holds_released_expr)."""
+    if not result.metrics["Proposed JE Rows"]:
+        return "0"
     amount_col = _table_column_reference("QuickBooksExceptions", result.qb_mapping["amount"])
     disposition_col = _table_column_reference("QuickBooksExceptions", "Reviewer Disposition")
     return f'SUMIFS({amount_col},{disposition_col},"Exclude")'
@@ -123,7 +138,13 @@ def _add_exception_table(
     summed_headers: set[str],
     style_name: str,
 ) -> dict[str, int]:
-    """Create a filterable exception table with protected, dynamic SUM totals."""
+    """Create a filterable exception table with protected, dynamic SUM totals.
+
+    With no data row nothing is created and the static total stays: Excel
+    repairs away a table that is only a header and a totals row, and every
+    formula that names it then reads #REF!."""
+    if total_row <= header_row + 1:
+        return {}
     end_col = start_col + len(headers) - 1
     table = Table(
         displayName=table_name,

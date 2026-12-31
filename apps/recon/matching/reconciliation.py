@@ -63,7 +63,7 @@ from .summaries import (
 )
 from .open_items import build_open_item_insights
 from .validation import validate_reconciliation
-from .writeoffs import writeoff_indexes
+from .writeoffs import label_prior_year_periods, writeoff_indexes
 
 
 def build_reconciliation(
@@ -86,6 +86,7 @@ def build_reconciliation(
     # caller, including a test, that didn't ask for it). The application
     # entry point loads the standing store and passes it in explicitly.
     qb = prepare_working_frame(qb_raw, qb_mapping, "QB", fiscal_year)
+    label_prior_year_periods(qb, qb_mapping, metadata)
     inf = prepare_working_frame(inf_raw, inf_mapping, "INF", fiscal_year)
     qb_secondary = (
         prepare_working_frame(

@@ -20,6 +20,9 @@ import pandas as pd
 from .matching import parse_amount_cents
 
 COLUMNS = ["Dataset", "Check", "Status", "Details"]
+OUT_OF_LINE_CHECK = "Amounts far out of line"
+OUT_OF_LINE_MULTIPLE = 10  # times the file's typical (median) amount
+OUT_OF_LINE_MIN_ROWS = 10  # too few rows give no typical amount
 NO_FILE = "NONE"           # the hash the uploader helper reports for an empty upload slot
 
 
@@ -35,6 +38,7 @@ class SourceInput:
     used: pd.DataFrame
     amount_column: Optional[str]
     sha256: str
+    invoice_column: Optional[str] = None
 
 
 def _usd(cents: int) -> str:
@@ -115,6 +119,33 @@ def _amount_quality(src: SourceInput, add) -> None:
         if len(credits) else "No negative amounts.")
 
 
+def _out_of_line(src: SourceInput, add) -> None:
+    """Name any amount at least 10 times the file's median: usually a misplaced decimal at the source.
+
+    A warning only. The amount is still matched and reported exactly as uploaded."""
+    column = src.amount_column
+    if not column or column not in src.used.columns:
+        return
+    cents = _cents(src.used[column]).dropna().astype("int64")
+    size = cents[cents != 0].abs()
+    if len(size) < OUT_OF_LINE_MIN_ROWS:
+        return
+    typical = int(size.median())
+    flagged = size[size >= typical * OUT_OF_LINE_MULTIPLE].sort_values(ascending=False)
+    if flagged.empty:
+        add(src, OUT_OF_LINE_CHECK, "PASS",
+            f"No amount is {OUT_OF_LINE_MULTIPLE} or more times the typical {_usd(typical)}.")
+        return
+    has_invoice = src.invoice_column and src.invoice_column in src.used.columns
+    named = [f"{_usd(int(cents[i]))}" + (f" (invoice {src.used.at[i, src.invoice_column]})" if has_invoice else "")
+             for i in flagged.index[:5]]
+    more = f" and {len(flagged) - 5:,} more" if len(flagged) > 5 else ""
+    add(src, OUT_OF_LINE_CHECK, "WARNING",
+        f"{len(flagged):,} amount(s) are {OUT_OF_LINE_MULTIPLE} or more times the typical {_usd(typical)}: "
+        + ", ".join(named) + more + ". Check the source for a misplaced decimal before relying on the total. "
+        "The amount is used exactly as uploaded.")
+
+
 def _file_identity(sources: Sequence[SourceInput], saved_runs: Mapping[str, str], add) -> None:
     present = [s for s in sources if s.sha256 and s.sha256 != NO_FILE]
     seen: dict[str, str] = {}
@@ -151,5 +182,6 @@ def build_input_checks(sources: Sequence[SourceInput], saved_runs: Optional[Mapp
         _row_tie_out(src, add)
         _excluded_amount(src, add)
         _amount_quality(src, add)
+        _out_of_line(src, add)
     _file_identity(sources, saved_runs or {}, add)
     return pd.DataFrame(records, columns=COLUMNS)
