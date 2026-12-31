@@ -45,15 +45,31 @@ def unique_sheet_name(requested: str, existing_names: set, protected: str) -> st
         suffix_num += 1
 
 
+CREDITS_SHEET_NAME = "CREDITS"
+CREDIT_TAXABILITY_KEYS = frozenset({"TAXABLE", "TAXEXEMPT", "EXEMPT", "NEEDSREVIEW"})
+
+
 def group_output_sheets(result_df: pd.DataFrame, new_vendor_flags: pd.Series):
-    """Returns an ordered dict of {sheet_label: sub_dataframe}. Taxability
-    groups use the cleaned (upper, space-stripped) value as the label,
-    matching the original macro. 'New Vendors' is appended last if any
-    rows qualify."""
+    """Create mutually exclusive category views for routed credits.
+
+    Only negative amounts in approved credit categories move to CREDITS.
+    The master DataFrame and all other taxability groups are unchanged.
+    """
     groups = {}
     taxability_key = clean_key_series(result_df["Taxability"])
+    amount = (result_df.iloc[:, AMOUNT_COL_IDX] if result_df.shape[1] > AMOUNT_COL_IDX
+              else result_df["Amount"])
+    credit_mask = taxability_key.isin(CREDIT_TAXABILITY_KEYS) & pd.to_numeric(amount, errors="coerce").lt(0)
+
     for key in [k for k in taxability_key.unique() if k]:
-        groups[key] = result_df[taxability_key == key].reset_index(drop=True)
+        # Reserve the exact CREDITS name for consolidated credit rows.
+        label = "CREDITS (Mapped)" if key == CREDITS_SHEET_NAME and credit_mask.any() else key
+        groups[label] = result_df[(taxability_key == key) & ~credit_mask].reset_index(drop=True)
+
+    if credit_mask.any():
+        credits = result_df.loc[credit_mask].copy()
+        credits["Original Worksheet"] = taxability_key.loc[credit_mask]
+        groups[CREDITS_SHEET_NAME] = credits.reset_index(drop=True)
 
     if new_vendor_flags.any():
         groups[NEW_VENDORS_LABEL] = result_df[new_vendor_flags].reset_index(drop=True)

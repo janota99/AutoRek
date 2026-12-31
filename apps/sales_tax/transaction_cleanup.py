@@ -4,6 +4,9 @@ from __future__ import annotations
 
 
 import html
+from calendar import month_name
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
@@ -15,6 +18,7 @@ from shared import workflow
 from shared.sample_data import sample_downloads, sample_uploader
 
 from . import ingestion, ui
+from .reporting import invoice_date_column, month_bounds, parse_invoice_dates, previous_reporting_month
 from .ingestion import (
     clear_trial_balance_cache,
     extra_sheet_note,
@@ -71,12 +75,15 @@ def _upload_summary(data: bytes, kind: str) -> dict:
             summary["total_cents"] = int((amounts.dropna() * 100).round().sum())
     elif df.shape[1] < 5:
         summary["missing"].append(f"5 columns (found {df.shape[1]})")
-    for column in df.columns:
-        if "date" in str(column).casefold():
-            dates = pd.to_datetime(df[column], errors="coerce").dropna()
+    if kind == "source":
+        try:
+            date_col = invoice_date_column(df)
+        except ValueError:
+            summary["missing"].append("VDEDT8 (invoice date)")
+        else:
+            dates = parse_invoice_dates(df[date_col]).dropna()
             if not dates.empty:
                 summary["dates"] = f"{dates.min():%b %d, %Y} to {dates.max():%b %d, %Y}"
-                break
     return summary
 
 
@@ -138,11 +145,14 @@ _CLEANUP_STEPS = [
 _SUMMARY_LABELS = {
     "rows_kept": "Rows kept", "letter_rows_deleted": "Removed for a letter-prefixed code",
     "duplicate_rows_deleted": "Removed as duplicates", "excluded_rows_deleted": "Removed for an excluded vendor",
+    "outside_month_rows_deleted": "Outside reporting month",
+    "outside_month_amount_total": "Outside reporting month (signed amount)",
     "new_vendor_rows": "Rows for new vendors", "original_amount_total": "Original total",
     "retained_amount_total": "Retained total", "removed_amount_total": "Removed total",
     "control_difference": "Control difference",
 }
-_MONEY_KEYS = ("original_amount_total", "retained_amount_total", "removed_amount_total", "control_difference")
+_MONEY_KEYS = ("original_amount_total", "retained_amount_total", "removed_amount_total",
+               "outside_month_amount_total", "control_difference")
 
 
 def _summary(stats: dict, rows_kept: int) -> dict:
@@ -177,11 +187,15 @@ def render_transaction_cleanup():
             "Vendor = A, Transaction ID = C, Account # = E, Cost Center = F, Amount = G, Code = J.\n\n"
             "1. Rows whose Code starts with a letter are removed.\n"
             "2. Rows for excluded vendor IDs are removed.\n"
-            "3. A repeated Transaction ID is a duplicate: the first row is kept, the rest are removed.\n"
-            "4. Each kept row gets Taxability and Grouping from the vendor mapping. Vendors not in the "
+            "3. Only invoices dated within the selected calendar month are kept (VDEDT8, or Invoice Date "
+            "in the sample template). Missing or invalid dates on otherwise eligible rows must be corrected.\n"
+            "4. A repeated in-month Transaction ID is a duplicate: the first eligible row is kept.\n"
+            "5. Each kept row gets Taxability and Grouping from the vendor mapping. Vendors not in the "
             "mapping are flagged as new, to classify.\n"
-            "5. The GL account is built from Cost Center and Account #, and its Account Name comes from the "
-            "cached trial balance.\n\n"
+            "6. The GL account is built from Cost Center and Account #, and its Account Name comes from the "
+            "cached trial balance.\n"
+            "7. Negative Taxable, Tax Exempt and Needs Review transactions are grouped into CREDITS, "
+            "with their original worksheet noted. All Transactions is unchanged.\n\n"
             "Original total = retained total + removed total, to the cent."
         )
 
@@ -211,6 +225,18 @@ def render_transaction_cleanup():
 
         with st.container(key="st-card-options", border=True):
             st.markdown("<div class='st-card-title'>Process options</div>", unsafe_allow_html=True)
+            default_month = previous_reporting_month(datetime.now(ZoneInfo("America/Chicago")).date())
+            month_col, year_col = st.columns(2)
+            reporting_month_number = month_col.selectbox(
+                "Reporting month", list(range(1, 13)), index=default_month.month - 1,
+                format_func=lambda month: month_name[month], key="tc_reporting_month")
+            reporting_year = year_col.number_input(
+                "Reporting year", min_value=1900, max_value=2099, value=default_month.year,
+                step=1, key="tc_reporting_year")
+            reporting_month = date(int(reporting_year), int(reporting_month_number), 1)
+            start, end = month_bounds(reporting_month)
+            st.caption(f"Invoice date (VDEDT8): {start:%m/%d/%Y} through "
+                       f"{end - timedelta(days=1):%m/%d/%Y}, inclusive. Sample data: July 2026.")
             excluded_text = st.text_area(
                 "Excluded Vendor IDs (comma or newline separated)",
                 value="\n".join(DEFAULT_EXCLUDED_IDS),
@@ -361,8 +387,10 @@ def render_transaction_cleanup():
     mapping_bytes = mapping_file.getvalue() if mapping_file else None
     has_result = st.session_state.get("tc_result") is not None
     prior = has_result and st.session_state.get("tc_fingerprint") == compute_input_fingerprint(
-        source_bytes, mapping_bytes, cached_tb_status.fingerprint, excluded_ids, pad_side)
-    digests = input_digests(source_bytes, mapping_bytes, cached_tb_status.fingerprint, excluded_ids, pad_side)
+        source_bytes, mapping_bytes, cached_tb_status.fingerprint, excluded_ids, pad_side,
+        reporting_month=reporting_month)
+    digests = input_digests(source_bytes, mapping_bytes, cached_tb_status.fingerprint, excluded_ids, pad_side,
+        reporting_month=reporting_month)
     changed = [] if prior or not has_result else workflow.changed_inputs(st.session_state.get("tc_digests", {}), digests)
     _draw_status(steps_slot, missing, has_result, prior, st.session_state.get("tc_stats") if has_result else None, changed)
 
@@ -399,7 +427,8 @@ def render_transaction_cleanup():
                     )
                 else:
                     result_df, new_vendor_flags, stats, removed_df = process_transactions(
-                        df_source, df_mapping, cached_tb_df, excluded_ids, pad_side
+                        df_source, df_mapping, cached_tb_df, excluded_ids, pad_side,
+                        reporting_month=reporting_month,
                     )
                     # What the page showed before this run, kept so the new one can say what moved.
                     st.session_state["tc_prev_summary"] = st.session_state.get("tc_summary")
@@ -412,6 +441,7 @@ def render_transaction_cleanup():
                     st.session_state["tc_fingerprint"] = compute_input_fingerprint(
                         source_file.getvalue(), mapping_file.getvalue(),
                         cached_tb_status.fingerprint, excluded_ids, pad_side,
+                        reporting_month=reporting_month,
                     )
                     # Clear any updated-mapping-file download left over from a
                     # previous run - its vendor classifications belonged to a
@@ -446,6 +476,7 @@ def render_transaction_cleanup():
                 source_file.getvalue() if source_file else None,
                 mapping_file.getvalue() if mapping_file else None,
                 cached_tb_status.fingerprint, excluded_ids, pad_side,
+                reporting_month=reporting_month,
             )
             if current_fingerprint != st.session_state.get("tc_fingerprint"):
                 st.warning("Inputs have changed. Run Cleanup again before downloading.")
@@ -498,7 +529,13 @@ def render_transaction_cleanup():
             # Dollar control totals prove Original = Retained + Removed, not just row counts. A non-zero
             # control difference would mean the reconciliation itself is broken (a real bug), so the
             # expander opens by itself in that case.
+            if result_df.empty:
+                st.warning("No transactions remain in the selected reporting month. Check the dates and exclusions.")
             with st.expander("Row counts and dollar control", expanded=not control_ok):
+                st.caption(f"Outside {reporting_month:%B %Y}: "
+                           f"{stats['outside_month_rows_deleted']:,} row(s), "
+                           f"${stats['outside_month_amount_total']:,.2f} signed total. "
+                           "These rows are recorded on Removed Transactions.")
                 st.markdown(ui.kpi_row([
                     ("Removed - Prefixes", f"{stats['letter_rows_deleted']:,}", "remove"),
                     ("Removed - Duplicates", f"{stats['duplicate_rows_deleted']:,}", "remove"),
@@ -643,7 +680,7 @@ def render_transaction_cleanup():
             st.download_button(
                 "Download Cleaned Workbook",
                 data=buf,
-                file_name="Cleaned_Transactions.xlsx",
+                file_name=f"Cleaned_Transactions_{reporting_month:%Y-%m}.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 disabled=not control_ok,
             )

@@ -9,6 +9,7 @@ title: **Transaction Cleanup**, **Vendor Reconciliation**, **Sales Tax Calculato
 |---|---|
 | `app.py` | The page: loads its stylesheet (`shared/styles/pages/sales-tax.css`) and switches between the two tools. |
 | `transaction_cleanup.py` | The Transaction Cleanup screen: uploads, sidebar options, trial balance cache controls, Run Cleanup, results, new-vendor classification. |
+| `reporting.py` | Calendar-month boundaries, default previous month, explicit invoice-date column selection and Infinium/ISO date parsing. No Streamlit. |
 | `cleanup.py` | Transaction Cleanup logic, no Streamlit: `validate_inputs`, GL account building, conflict detectors, `process_transactions`, new-vendor checks, the input fingerprint. Also `input_digests` (which input changed) and `run_status` (what blocks the next step), both display wording only. Also `clean_key_series`, which Vendor Reconciliation shares. |
 | `excel_output.py` | Sheet naming and grouping, the formatted cleanup workbook, the updated mapping workbook. |
 | `ui.py` | Markup only: page title, progress stepper, numbered upload-card heading, KPI tiles (styles: `shared/styles/pages/sales-tax.css`, `st-*` classes). Reads no file and changes no number. |
@@ -35,6 +36,22 @@ other app module.
 
 - **The source file is read by position.** The 11 columns are A = Vendor, C = Transaction ID,
   E = Account #, F = Cost Center, G = Amount, J = Code (constants at the top of `cleanup.py`).
+  Invoice date is the exception: use the explicitly named `VDEDT8` column in Infinium
+  (normally K, compact MDDYYYY/MMDDYYYY) or `Invoice Date` in the synthetic template
+  (B, YYYY-MM-DD). Never interpret the vendor name or fiscal-period column as a date.
+- **Calendar reporting scope.** The page selects a month and year (previous calendar month
+  by default, Central time). Letter-prefix and excluded-vendor removals retain their
+  existing priority; otherwise eligible invoices outside the selected calendar month are
+  removed before duplicate selection, with the reason and original row in Removed Transactions.
+  A missing/invalid invoice date on an otherwise eligible row blocks processing with its
+  source row number. The pure engine's optional `reporting_month` parameter preserves
+  legacy behavior when omitted; the page always supplies it. The selected month participates
+  in the input fingerprint, so changing the month invalidates the previous download.
+- **Credit worksheet.** Negative transactions classified Taxable, Tax Exempt (including
+  the sample's Exempt alias), or Needs Review are routed to CREDITS, with `Original Worksheet`
+  recording the normalized category-tab name. They remain in All Transactions but not their
+  original category tabs. Zero balances and other taxability groups are unchanged. The
+  CREDITS tab appears when there are qualifying credits.
 - **The mapping file is positional too.** Column 0 = vendor **name** (what transactions match on),
   3 = taxability, 4 = grouping. Keep `vendor_reconciliation.MAPPING_SCHEMA_COLS` in step with
   what `cleanup.py` reads.

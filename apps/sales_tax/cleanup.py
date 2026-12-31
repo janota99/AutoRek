@@ -12,6 +12,8 @@ import re
 import numpy as np
 import pandas as pd
 
+from .reporting import invoice_date_column, month_bounds, parse_invoice_dates
+
 
 # =====================================================================
 # CONSTANTS
@@ -335,9 +337,11 @@ def detect_trial_balance_conflicts(df_trial_balance: pd.DataFrame) -> list:
     return errors
 
 
-def process_transactions(df_source, df_mapping, df_trial_balance, excluded_ids, pad_side="right"):
+def process_transactions(df_source, df_mapping, df_trial_balance, excluded_ids, pad_side="right",
+                         *, reporting_month=None):
     """Runs the full cleanup pipeline. Returns (result_df, new_vendor_flags,
-    stats, removed_df)."""
+    stats, removed_df). A selected calendar month scopes otherwise eligible
+    rows by invoice date before deduplication. None preserves the legacy engine API."""
     if df_source.shape[1] != 11:
         raise ValueError(f"Source file has {df_source.shape[1]} columns; exactly 11 are required.")
 
@@ -379,6 +383,20 @@ def process_transactions(df_source, df_mapping, df_trial_balance, excluded_ids, 
     # trace. This intentionally departs from the original VBA macro's
     # behavior, which had the same flaw.
     eligible_mask = (~df["_begins_with_letter"]) & (~df["_is_excluded"])
+    df["_outside_month"] = False
+    if reporting_month is not None:
+        date_col = invoice_date_column(df_source)
+        dates = parse_invoice_dates(df[date_col])
+        invalid = eligible_mask & dates.isna()
+        if invalid.any():
+            excel_rows = df.loc[invalid, "Source Excel Row"].tolist()
+            more = f" (+{len(excel_rows) - 10} more)" if len(excel_rows) > 10 else ""
+            raise ValueError(f"Source Transactions: invalid or missing invoice date in {date_col} "
+                             f"at row(s) {excel_rows[:10]}{more}. Correct these before running cleanup.")
+        start, end = month_bounds(reporting_month)
+        df["_outside_month"] = eligible_mask & ((dates < pd.Timestamp(start)) | (dates >= pd.Timestamp(end)))
+        eligible_mask = eligible_mask & ~df["_outside_month"]
+
     df["_is_duplicate"] = False
     eligible_keys = df.loc[eligible_mask, "_txn_key"]
     df.loc[eligible_mask, "_is_duplicate"] = (
@@ -386,8 +404,8 @@ def process_transactions(df_source, df_mapping, df_trial_balance, excluded_ids, 
     )
 
     df["_drop_reason"] = np.select(
-        [df["_begins_with_letter"], df["_is_excluded"], df["_is_duplicate"]],
-        ["letter", "excluded", "duplicate"],
+        [df["_begins_with_letter"], df["_is_excluded"], df["_outside_month"], df["_is_duplicate"]],
+        ["letter", "excluded", "outside_month", "duplicate"],
         default="keep",
     )
 
@@ -412,6 +430,11 @@ def process_transactions(df_source, df_mapping, df_trial_balance, excluded_ids, 
         "duplicate_rows_deleted": int((df["_drop_reason"] == "duplicate").sum()),
     }
 
+    if reporting_month is not None:
+        outside = df["_drop_reason"] == "outside_month"
+        stats["outside_month_rows_deleted"] = int(outside.sum())
+        stats["outside_month_amount_total"] = float(df.loc[outside, amount_col].sum(skipna=True))
+
     # Removed-row audit detail: every dropped row, with its original data,
     # its Source Excel Row, why it was removed, and (for duplicates) which
     # row was retained instead - so the cleanup can actually be audited
@@ -423,6 +446,7 @@ def process_transactions(df_source, df_mapping, df_trial_balance, excluded_ids, 
         "letter": "Code begins with a letter",
         "excluded": "Excluded vendor ID",
         "duplicate": "Duplicate transaction ID",
+        "outside_month": "Invoice date outside reporting month",
     })
     removed_df["Retained Row (Duplicate)"] = df.loc[removed_mask, "_retained_row_if_duplicate"]
     removed_total = float(df.loc[removed_mask, amount_col].sum(skipna=True))
@@ -459,7 +483,7 @@ def process_transactions(df_source, df_mapping, df_trial_balance, excluded_ids, 
     kept["GL Account"] = kept.apply(
         lambda r: build_gl_account(r[cost_center_col], r[account_number_col], pad_side) or "",
         axis=1,
-    )
+    ) if not kept.empty else pd.Series(dtype="object", index=kept.index)
 
     tb = df_trial_balance.copy()
     tb["_gl_key"] = clean_key_series(tb.iloc[:, 2])
@@ -555,7 +579,8 @@ def validate_new_vendor_classifications(edited_df: pd.DataFrame, df_mapping: pd.
     return errors
 
 
-def compute_input_fingerprint(source_bytes, mapping_bytes, cached_tb_fingerprint, excluded_ids, pad_side) -> str:
+def compute_input_fingerprint(source_bytes, mapping_bytes, cached_tb_fingerprint, excluded_ids, pad_side,
+                              *, reporting_month=None) -> str:
     """Hashes everything that affects the result: the two uploaded files'
     raw bytes, the trial balance cache's content fingerprint (not its
     modification time - a restored backup or a file copy can carry a new
@@ -574,6 +599,9 @@ def compute_input_fingerprint(source_bytes, mapping_bytes, cached_tb_fingerprint
     hasher.update(",".join(sorted(excluded_ids)).encode())
     hasher.update(b"|")
     hasher.update(pad_side.encode())
+    if reporting_month is not None:
+        hasher.update(b"|")
+        hasher.update(month_bounds(reporting_month)[0].isoformat().encode())
     return hasher.hexdigest()
 
 
@@ -582,19 +610,23 @@ def compute_input_fingerprint(source_bytes, mapping_bytes, cached_tb_fingerprint
 # Display-side only: nothing here reads a row or changes a number.
 # =====================================================================
 
-def input_digests(source_bytes, mapping_bytes, cached_tb_fingerprint, excluded_ids, pad_side) -> dict:
+def input_digests(source_bytes, mapping_bytes, cached_tb_fingerprint, excluded_ids, pad_side,
+                  *, reporting_month=None) -> dict:
     """A labeled, human-readable view of everything ``compute_input_fingerprint`` hashes, so the page can say
     *which* input changed since the last run instead of only that one did."""
     def short(data) -> str:
         return hashlib.sha256(data).hexdigest()[:12] if data else ""
 
-    return {
+    digests = {
         "Source Transactions file": short(source_bytes),
         "Vendor Mapping file": short(mapping_bytes),
         "Trial Balance cache": cached_tb_fingerprint or "",
         "Excluded vendor IDs": ",".join(sorted(excluded_ids)),
         "GL account padding": pad_side,
     }
+    if reporting_month is not None:
+        digests["Reporting month"] = month_bounds(reporting_month)[0].strftime("%Y-%m")
+    return digests
 
 
 def run_status(missing: list, has_result: bool, inputs_current: bool, control_difference: float,
