@@ -443,7 +443,7 @@ def build_exception_analysis(
 def build_fiscal_exception_summary(result: ReconciliationResult) -> pd.DataFrame:
     """Source period totals with all eligible old periods consolidated as Written Off."""
     from .writeoffs import (
-        exception_period, result_writeoff_indexes, writeoff_period_label,
+        exception_period, result_writeoff_indexes, source_period, writeoff_period_label,
         CRITICAL_PRIOR_CLASS, URGENT_PRIOR_CLASS, WRITE_OFF_CLASS,
     )
 
@@ -465,7 +465,7 @@ def build_fiscal_exception_summary(result: ReconciliationResult) -> pd.DataFrame
             period, year, age, classification = None, None, None, "Fiscal Period Not Available"
             label = "Not available"
         else:
-            period, year, age, classification = exception_period(row[period_col], selected_period, selected_year)
+            period, year, age, classification = exception_period(source_period(work, idx, period_col), selected_period, selected_year)
             label = (f"PD-{period:02d}" + (f"-{year}" if year != selected_year else "")
                      if period is not None else "Unspecified")
             if classification == WRITE_OFF_CLASS and idx not in writeoffs:

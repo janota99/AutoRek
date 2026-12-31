@@ -260,10 +260,10 @@ def _fiscal_period_consistency_warning(result: ReconciliationResult) -> Optional
     if selected_period is None or not period_col or not len(result.qb_work):
         return None
     default_year = int(result.metadata.get("fiscal_year") or result.run_timestamp.year)
-    from ..matching.writeoffs import exception_period
+    from ..matching.writeoffs import exception_period, source_period
     periods = [
-        exception_period(value, selected_period, default_year)
-        for value in result.qb_work[period_col]
+        exception_period(source_period(result.qb_work, idx, period_col), selected_period, default_year)
+        for idx in result.qb_work.index
     ]
     read = [period for period, _, _, _ in periods if period is not None]
     if not read:
@@ -472,7 +472,7 @@ def build_posting_summary_sheet(wb: Workbook, result: ReconciliationResult) -> N
         Font(name=FONT_NAME, size=11, bold=True, color=WHITE), height=20,
     )
 
-    released_expr = _review_holds_released_expr()
+    released_expr = _review_holds_released_expr(result)
     excluded_expr = _je_support_manual_exclusions_expr(result)
     bridge_rows = [
         ("Engine Proposed JE (true unmatched less writeoffs -- immutable)", metrics["Proposed JE Amount"]),
@@ -536,7 +536,7 @@ def build_posting_summary_sheet(wb: Workbook, result: ReconciliationResult) -> N
         ),
         (
             "Live check: reviewer decisions missing date or comment (must be 0)",
-            "=" + _decisions_missing_support_expr(), ACCOUNTING_COUNT_FORMAT,
+            "=" + _decisions_missing_support_expr(result), ACCOUNTING_COUNT_FORMAT,
         ),
     ]
     row = final_row + 1

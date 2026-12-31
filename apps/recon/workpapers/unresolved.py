@@ -308,7 +308,8 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
 
     qb_table_name = "QuickBooksExceptions"
     qb_amount_column_expr = _table_column_reference(qb_table_name, result.qb_mapping["amount"])
-    qb_amount_sum_expr = f"SUM({qb_amount_column_expr})"
+    has_je_rows = bool(result.metrics["Proposed JE Rows"])      # no rows: no table is written, so name none
+    qb_amount_sum_expr = f"SUM({qb_amount_column_expr})" if has_je_rows else "0"
 
     _write_title_band(
         ws, 1, 1, end_col,
@@ -336,15 +337,15 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
     )
 
     kpis = [
-        ("Accrual-Eligible Rows", f"=IFERROR(ROWS({qb_amount_column_expr}),0)", ACCOUNTING_COUNT_FORMAT),
+        ("Accrual-Eligible Rows", f"=IFERROR(ROWS({qb_amount_column_expr}),0)" if has_je_rows else 0, ACCOUNTING_COUNT_FORMAT),
         (
             "Proposed Debit Support",
-            f'=SUMIF({qb_amount_column_expr},">0",{qb_amount_column_expr})',
+            f'=SUMIF({qb_amount_column_expr},">0",{qb_amount_column_expr})' if has_je_rows else 0,
             ACCOUNTING_CURRENCY_FORMAT,
         ),
         (
             "Proposed Credit Support",
-            f'=ABS(SUMIF({qb_amount_column_expr},"<0",{qb_amount_column_expr}))',
+            f'=ABS(SUMIF({qb_amount_column_expr},"<0",{qb_amount_column_expr}))' if has_je_rows else 0,
             ACCOUNTING_CURRENCY_FORMAT,
         ),
         (
@@ -923,7 +924,7 @@ def build_unresolved_sheet(wb: Workbook, result: ReconciliationResult) -> None:
     )
     _write_dataframe_values(ws, je_frame, je_header_row, 1)
     signed_je_expr = (
-        f"ROUND({qb_amount_sum_expr}+{_review_holds_released_expr()}"
+        f"ROUND({qb_amount_sum_expr}+{_review_holds_released_expr(result)}"
         f"-{_je_support_manual_exclusions_expr(result)},2)"
     )
     positive_je_formula = f"=MAX(0,{signed_je_expr})"

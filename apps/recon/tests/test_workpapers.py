@@ -1226,7 +1226,9 @@ def test_reference_feature_changes_no_reconciliation_total(qb_mapping, inf_mappi
     assert result.metrics["Duplicate QuickBooks Amount"] == pytest.approx(90.00)
     assert result.metrics["QuickBooks Source Total"] == pytest.approx(345.00)
     ws = load_workbook(io.BytesIO(build_primary_workbook(result)))["Unresolved Exceptions"]
-    assert any("SUM(QuickBooksExceptions[Amount])" in t for t in _worksheet_text(ws))
+    # No JE-support row, so no QuickBooksExceptions table and no formula naming it (Excel would show #REF!).
+    assert "QuickBooksExceptions" not in ws.tables
+    assert not any("QuickBooksExceptions[" in t for t in _worksheet_text(ws))
 
 
 def test_legacy_reconciliation_can_be_sorted_and_filtered(qb_mapping, inf_mapping, make_metadata):
