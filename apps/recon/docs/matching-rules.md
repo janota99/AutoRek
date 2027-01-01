@@ -195,7 +195,9 @@ is still accrual-eligible. The fiscal-period classifications, in order, are Curr
 Prior Period (age 1), Urgent Prior Period (ages 2–3), and Written Off (age 4+). All eligible
 older source periods are consolidated into one Written Off summary row; original source
 periods remain available at the transaction level. Explicit source years are respected. Yearless source periods use the selected
-FY (a future or invalid period is not inferred to be an old period); no selected reporting period
+FY, with one exception: a yearless period later than the reporting period belongs to the prior FY when the row is dated before
+every dated row of the reporting period (QuickBooks exports "12" with no year). Without that date evidence it stays
+Future Period - Review; an invalid period is never inferred to be an old period. No selected reporting period
 or missing/invalid source amounts do not establish an automatic writeoff.
 
 Matching dispositions, source row counts and original signed amounts remain unchanged. The policy
